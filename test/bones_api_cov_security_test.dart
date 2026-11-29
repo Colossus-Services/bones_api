@@ -285,6 +285,66 @@ void main() {
       expect(await s.getAPIToken(auth.tokenKey), isNull);
     });
 
+    group('onNewAPIToken / onLogout: FutureOr hooks', () {
+      Future<APIAuthentication> login(APISecurity s) async =>
+          (await s.authenticate(APICredential('foo', passwordHash: 'foo')))!;
+
+      Future<APIAuthentication?> logout(APISecurity s, APIAuthentication auth) {
+        var request = APIRequest(
+          APIRequestMethod.GET,
+          'foo',
+          parameters: {'logout': 'true'},
+        );
+        request.credential = APICredential('foo', token: auth.tokenKey);
+        return Future.value(
+          s.authenticateByRequest(request, allowLogout: true),
+        );
+      }
+
+      test('an async hook is awaited: done before the result', () async {
+        var s = _HookSecurity(_HookMode.async);
+
+        var auth = await login(s);
+        // Its store finished before `authenticate` completed:
+        expect(s.stored, equals(['new:${auth.tokenKey}']));
+
+        var refreshed = (await s.refreshAPIToken('foo', 'RTK123'))!;
+        expect(s.stored.last, equals('refreshed:${refreshed.token}'));
+
+        expect(await logout(s, auth), isNull);
+        expect(s.stored.last, equals('logout:foo'));
+      });
+
+      test('a sync hook keeps the result sync', () {
+        var s = _HookSecurity(_HookMode.sync);
+
+        // `SharedStore.notShared()` stores synchronously: nothing awaits.
+        var auth = s.authenticate(APICredential('foo', passwordHash: 'foo'));
+        expect(auth, isA<APIAuthentication>());
+        expect(
+          s.stored,
+          equals(['new:${(auth as APIAuthentication).tokenKey}']),
+        );
+
+        var refreshed = s.refreshAPIToken('foo', 'RTK123');
+        expect(refreshed, isA<APIToken>());
+      });
+
+      for (var mode in [_HookMode.throws, _HookMode.asyncError]) {
+        test('a failing hook (${mode.name}) is logged, not thrown', () async {
+          var s = _HookSecurity(mode);
+
+          var auth = await login(s);
+          expect(auth.token.username, equals('foo'));
+
+          expect(await s.refreshAPIToken('foo', 'RTK123'), isNotNull);
+          expect(await logout(s, auth), isNull);
+          expect(await s.getAPIToken(auth.tokenKey), isNull);
+          expect(s.calls, equals(3));
+        });
+      }
+    });
+
     test('authenticateByRequest: multiple credentials all invalid', () async {
       var s = _SimpleSecurity();
 
@@ -718,4 +778,52 @@ class _RefreshSecurity extends _SimpleSecurity {
     changedTokens.add(token);
     await super.onAPITokenInfoChange(token, username: username);
   }
+}
+
+/// How the hooks of [_HookSecurity] behave.
+enum _HookMode { sync, async, throws, asyncError }
+
+/// A security whose [onNewAPIToken] and [onLogout] behave as [mode], recording
+/// in [stored] what each stored (after a delay, when async) and counting the
+/// [calls].
+class _HookSecurity extends _RefreshSecurity {
+  final _HookMode mode;
+
+  _HookSecurity(this.mode);
+
+  final List<String> stored = [];
+  int calls = 0;
+
+  FutureOr<void> _hook(String entry) {
+    ++calls;
+    switch (mode) {
+      case _HookMode.sync:
+        stored.add(entry);
+        return null;
+      case _HookMode.async:
+        // Stored only after a real delay: awaited, or missed by the test.
+        return Future.delayed(
+          Duration(milliseconds: 20),
+          () => stored.add(entry),
+        );
+      case _HookMode.throws:
+        throw StateError('hook failed: $entry');
+      case _HookMode.asyncError:
+        return Future.delayed(
+          Duration(milliseconds: 5),
+          () => throw StateError('hook failed: $entry'),
+        );
+    }
+  }
+
+  @override
+  FutureOr<void> onNewAPIToken(
+    APIToken token,
+    bool refreshed, {
+    APIRequest? request,
+  }) => _hook('${refreshed ? 'refreshed' : 'new'}:${token.token}');
+
+  @override
+  FutureOr<void> onLogout(APICredential credential) =>
+      _hook('logout:${credential.username}');
 }

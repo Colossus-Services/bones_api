@@ -1,3 +1,20 @@
+## 1.37.0
+
+A minor version: the `APISecurity` hooks are now awaited (see below).
+
+- `APISecurity.onNewAPIToken` and `onLogout` return `FutureOr<void>` (were
+  `void`), and are awaited: `authenticate`, `refreshAPIToken` and the logout
+  of `authenticateByRequest` complete only after the hook. Before, a hook
+  doing async work (e.g. storing the refresh token) ran detached: it
+  outlived the request, and its error was an unhandled async error, e.g. on
+  a database already closed.
+  - Source compatible: an override returning `void` still compiles. A
+    synchronous hook keeps the call synchronous (no `Future` added). An
+    override declared `void ... async` returns a `Future` at runtime, so it
+    is now awaited too: that is the behavior change.
+  - A hook's error (thrown or async) is logged (`severe`), never failing the
+    authentication, refresh or logout, which already happened.
+
 ## 1.36.0
 
 A minor version: `APIRequest.payloadAsBytes` changes behavior (see below).
