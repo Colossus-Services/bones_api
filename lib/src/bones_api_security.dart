@@ -246,7 +246,14 @@ abstract class APISecurity {
             .storeAPIToken(authentication.token, data, permissions)
             .resolveMapped((apiTokenInfo) {
               if (apiTokenInfo != null && changedAPIToken) {
-                onNewAPIToken(apiTokenInfo.apiToken, false, request: request);
+                return (() => onNewAPIToken(
+                  apiTokenInfo.apiToken,
+                  false,
+                  request: request,
+                )).tryCallWithValue(
+                  authentication,
+                  onError: _logHookError('onNewAPIToken'),
+                );
               }
               return authentication;
             });
@@ -254,7 +261,29 @@ abstract class APISecurity {
     });
   }
 
-  void onNewAPIToken(APIToken token, bool refreshed, {APIRequest? request}) {}
+  /// Called when a new [APIToken] is issued: at an authentication
+  /// ([refreshed] `false`) or a token refresh ([refreshed] `true`).
+  ///
+  /// May return a [Future] (e.g. to persist the token's refresh token): the
+  /// authentication (or refresh) completes only after it, so its work is done
+  /// before the response. A synchronous override keeps the call synchronous.
+  /// An error (thrown or async) is logged, never failing the authentication.
+  FutureOr<void> onNewAPIToken(
+    APIToken token,
+    bool refreshed, {
+    APIRequest? request,
+  }) {}
+
+  /// The `onError` of the `tryCallWithValue` calling the hook [name]
+  /// ([onNewAPIToken] or [onLogout]): logs the error.
+  ///
+  /// A hook runs after the token was issued (or the logout done), so its
+  /// failure is logged instead of failing that. `tryCallWithValue` keeps the
+  /// call synchronous for a synchronous hook. Used by [authenticate]
+  /// (`_resolveAuthenticationImpl`), [refreshAPIToken] and the logout of
+  /// [authenticateByRequest].
+  static TryCallWithValueOnError _logHookError(String name) =>
+      (e, s) => _log.severe('Error calling `$name`', e, s);
 
   FutureOr<APIAuthentication> createAuthentication(
     APICredential credential,
@@ -410,7 +439,14 @@ abstract class APISecurity {
                 .resolveMapped((apiTokenInfo) {
                   var apiToken = apiTokenInfo?.apiToken;
                   if (apiToken != null) {
-                    onNewAPIToken(apiToken, true, request: request);
+                    return (() => onNewAPIToken(
+                      apiToken,
+                      true,
+                      request: request,
+                    )).tryCallWithValue(
+                      apiToken,
+                      onError: _logHookError('onNewAPIToken'),
+                    );
                   }
                   return apiToken;
                 });
@@ -624,7 +660,11 @@ abstract class APISecurity {
           .resolveMapped((ok) {
             if (ok) {
               request.credential = null;
-              onLogout(credential);
+              return onLogout.tryCallWithValue<APIAuthentication?>(
+                credential,
+                null,
+                onError: _logHookError('onLogout'),
+              );
             }
 
             return null;
@@ -666,7 +706,13 @@ abstract class APISecurity {
     return credential;
   }
 
-  void onLogout(APICredential credential) {}
+  /// Called after a logout of [credential] (a request with the `logout`
+  /// parameter).
+  ///
+  /// May return a [Future] (e.g. to dispose the stored refresh token): the
+  /// logout request completes only after it. A synchronous override keeps the
+  /// call synchronous. An error (thrown or async) is logged.
+  FutureOr<void> onLogout(APICredential credential) {}
 
   FutureOr<APIAuthentication?> resumeAuthenticationByRequest(
     APIRequest request,
