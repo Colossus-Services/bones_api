@@ -246,14 +246,14 @@ abstract class APISecurity {
             .storeAPIToken(authentication.token, data, permissions)
             .resolveMapped((apiTokenInfo) {
               if (apiTokenInfo != null && changedAPIToken) {
-                return _callHook(
-                  'onNewAPIToken',
-                  () => onNewAPIToken(
-                    apiTokenInfo.apiToken,
-                    false,
-                    request: request,
-                  ),
-                ).resolveWithValue(authentication);
+                return (() => onNewAPIToken(
+                  apiTokenInfo.apiToken,
+                  false,
+                  request: request,
+                )).tryCallWithValue(
+                  authentication,
+                  onError: _logHookError('onNewAPIToken'),
+                );
               }
               return authentication;
             });
@@ -274,33 +274,16 @@ abstract class APISecurity {
     APIRequest? request,
   }) {}
 
-  /// Calls the hook [name] ([onNewAPIToken] or [onLogout]) through [hook],
-  /// preserving its `FutureOr`: `null` synchronously for a synchronous hook,
-  /// or a [Future] completing after the hook's.
+  /// The `onError` of the `tryCallWithValue` calling the hook [name]
+  /// ([onNewAPIToken] or [onLogout]): logs the error.
   ///
-  /// Never throws nor completes with an error: a hook runs after the token was
-  /// issued (or the logout done), so its failure is logged instead of failing
-  /// that. Used by [authenticate] (`_resolveAuthenticationImpl`),
-  /// [refreshAPIToken] and the logout of [authenticateByRequest].
-  FutureOr<void> _callHook(String name, FutureOr<void> Function() hook) {
-    FutureOr<void> result;
-    try {
-      result = hook();
-    } catch (e, s) {
-      _log.severe('Error calling `$name`', e, s);
-      return null;
-    }
-
-    if (result is Future) {
-      return result.then(
-        (_) {},
-        onError: (Object e, StackTrace s) =>
-            _log.severe('Error calling `$name`', e, s),
-      );
-    }
-
-    return null;
-  }
+  /// A hook runs after the token was issued (or the logout done), so its
+  /// failure is logged instead of failing that. `tryCallWithValue` keeps the
+  /// call synchronous for a synchronous hook. Used by [authenticate]
+  /// (`_resolveAuthenticationImpl`), [refreshAPIToken] and the logout of
+  /// [authenticateByRequest].
+  static TryCallWithValueOnError _logHookError(String name) =>
+      (e, s) => _log.severe('Error calling `$name`', e, s);
 
   FutureOr<APIAuthentication> createAuthentication(
     APICredential credential,
@@ -456,10 +439,14 @@ abstract class APISecurity {
                 .resolveMapped((apiTokenInfo) {
                   var apiToken = apiTokenInfo?.apiToken;
                   if (apiToken != null) {
-                    return _callHook(
-                      'onNewAPIToken',
-                      () => onNewAPIToken(apiToken, true, request: request),
-                    ).resolveWithValue(apiToken);
+                    return (() => onNewAPIToken(
+                      apiToken,
+                      true,
+                      request: request,
+                    )).tryCallWithValue(
+                      apiToken,
+                      onError: _logHookError('onNewAPIToken'),
+                    );
                   }
                   return apiToken;
                 });
@@ -673,10 +660,11 @@ abstract class APISecurity {
           .resolveMapped((ok) {
             if (ok) {
               request.credential = null;
-              return _callHook(
-                'onLogout',
-                () => onLogout(credential),
-              ).resolveWithValue<APIAuthentication?>(null);
+              return onLogout.tryCallWithValue<APIAuthentication?>(
+                credential,
+                null,
+                onError: _logHookError('onLogout'),
+              );
             }
 
             return null;

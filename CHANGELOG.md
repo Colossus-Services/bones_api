@@ -14,6 +14,9 @@ A minor version: the `APISecurity` hooks are now awaited (see below).
     is now awaited too: that is the behavior change.
   - A hook's error (thrown or async) is logged (`severe`), never failing the
     authentication, refresh or logout, which already happened.
+  - Called with `async_extension`'s `tryCallWithValue`.
+
+- Dependencies: `async_extension` ^1.2.25.
 
 ## 1.36.0
 
