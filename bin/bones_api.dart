@@ -16,6 +16,36 @@ Future<bool> _isRunningInJITVM() async {
   return info.majorVersion != 0 || info.minorVersion != 0;
 }
 
+String normalizeProjectDirectoryPath(String directory) {
+  var normalized = Directory(directory).absolute.path;
+  if (normalized.endsWith('/.') || normalized.endsWith(r'\.')) {
+    normalized = normalized.substring(0, normalized.length - 2);
+  }
+  return normalized;
+}
+
+String resolveForwardedApiConfig(String apiConfig) {
+  if (apiConfig.isEmpty) return apiConfig;
+  var trimmed = apiConfig.trim();
+  if (trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('file:/') ||
+      trimmed.startsWith('{') ||
+      trimmed.startsWith('[')) {
+    return apiConfig;
+  }
+  var file = File(apiConfig);
+  if (file.existsSync()) {
+    return file.absolute.uri.toString();
+  }
+  return apiConfig;
+}
+
+Map<String, String> resolveForwardedDomains(Map<String, String> domains) =>
+    domains.map(
+      (k, v) => MapEntry(k, v.isEmpty ? v : Directory(v).absolute.path),
+    );
+
 void _log(String ns, String message) {
   print('## [$ns]\t$message');
 }
@@ -301,10 +331,7 @@ class MyCommandServe extends CommandSourceFileBase {
     if (directory == null) {
       requiredParameters.add('--directory ./path/to/project');
     } else {
-      directory = Directory(directory).absolute.path;
-      if (directory.endsWith('/.')) {
-        directory = directory.substring(0, directory.length - 2);
-      }
+      directory = normalizeProjectDirectoryPath(directory);
     }
 
     if (apiRootClass == null) {
@@ -630,6 +657,12 @@ class MyCommandServe extends CommandSourceFileBase {
       );
     }
 
+    var resolvedLetsEncryptDir = letsEncryptDir.isEmpty
+        ? ''
+        : Directory(letsEncryptDir).absolute.path;
+    var resolvedApiConfig = resolveForwardedApiConfig(apiConfig);
+    var resolvedDomains = resolveForwardedDomains(domains);
+
     var process = await spawner.runDartVM(
       'bones_api',
       [
@@ -647,15 +680,17 @@ class MyCommandServe extends CommandSourceFileBase {
         securePort,
         if (letsEncrypt) '--lets-encrypt',
         if (letsEncryptProduction) '--lets-encrypt-production',
-        if (letsEncryptDir.isNotEmpty) ...[
+        if (resolvedLetsEncryptDir.isNotEmpty) ...[
           '--lets-encrypt-dir',
-          letsEncryptDir,
+          resolvedLetsEncryptDir,
         ],
         if (allowBuild) '--build',
         if (enableVMService) '--hotreload',
-        if (apiConfig.isNotEmpty) ...['--config', apiConfig],
-        if (domains.isNotEmpty)
-          ...domains.entries.expand((e) => ['--domain', '${e.key}=${e.value}']),
+        if (resolvedApiConfig.isNotEmpty) ...['--config', resolvedApiConfig],
+        if (resolvedDomains.isNotEmpty)
+          ...resolvedDomains.entries.expand(
+            (e) => ['--domain', '${e.key}=${e.value}'],
+          ),
       ],
       workingDirectory: directory,
       enableVMService: enableVMService,
@@ -842,6 +877,8 @@ class MyCommandConsole extends CommandSourceFileBase {
     if (directory == null) {
       throw ArgumentError.notNull('directory');
     }
+
+    directory = normalizeProjectDirectoryPath(directory);
 
     if (apiRootClass == null) {
       throw ArgumentError.notNull('apiRootClass');

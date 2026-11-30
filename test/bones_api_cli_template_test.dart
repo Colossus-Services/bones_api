@@ -9,7 +9,13 @@ import 'package:project_template/project_template.dart';
 import 'package:test/test.dart';
 
 import '../bin/bones_api.dart'
-    show DefaultTemplate, MyCommandCreate, MyCommandInfo;
+    show
+        DefaultTemplate,
+        MyCommandCreate,
+        MyCommandInfo,
+        normalizeProjectDirectoryPath,
+        resolveForwardedApiConfig,
+        resolveForwardedDomains;
 
 void main() {
   group('bones_api CLI template', () {
@@ -109,5 +115,38 @@ void main() {
         expect(createdPubspec.readAsStringSync(), contains('name: sample_api'));
       },
     );
+
+    test('normalizes forwarded relative paths for serve and console', () {
+      var tempDir = Directory.systemTemp.createTempSync('bones_api_paths_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      var configFile = File('${tempDir.path}/api.yaml')
+        ..writeAsStringSync('development: true\n');
+
+      expect(
+        normalizeProjectDirectoryPath('.'),
+        equals(Directory.current.absolute.path),
+      );
+      expect(
+        resolveForwardedApiConfig(configFile.path),
+        equals(configFile.absolute.uri.toString()),
+      );
+      expect(
+        resolveForwardedApiConfig('https://example.com/api.yaml'),
+        equals('https://example.com/api.yaml'),
+      );
+      expect(
+        resolveForwardedApiConfig('{"env":"prod"}'),
+        equals('{"env":"prod"}'),
+      );
+      expect(
+        resolveForwardedDomains(<String, String>{'site': '.'}),
+        equals(<String, String>{'site': Directory('.').absolute.path}),
+      );
+    });
   });
 }
