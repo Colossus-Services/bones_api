@@ -1,13 +1,20 @@
+import 'dart:developer';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:bones_api/bones_api_server.dart';
+import 'package:bones_api/src/template/bones_api_template_data.dart';
 import 'package:dart_spawner/dart_spawner.dart';
 import 'package:project_template/project_template_cli.dart';
 import 'package:reflection_factory/inspector.dart';
 import 'package:resource_portable/resource.dart';
+
+Future<bool> _isRunningInJITVM() async {
+  var info = await Service.getInfo();
+  return info.majorVersion != 0 || info.minorVersion != 0;
+}
 
 void _log(String ns, String message) {
   print('## [$ns]\t$message');
@@ -328,7 +335,7 @@ class MyCommandServe extends CommandSourceFileBase {
     if (hotReload) {
       var hotReloadAllowed = await APIHotReload.get().isHotReloadAllowed();
       if (!hotReloadAllowed) {
-        await _spawnDartVMForHotReload(
+        await _spawnDartVMForServe(
           spawner,
           directory,
           apiRootLib,
@@ -343,9 +350,29 @@ class MyCommandServe extends CommandSourceFileBase {
           domains,
           allowBuild,
           parametersMessage,
+          enableVMService: true,
         );
         return true;
       }
+    } else if (!await _isRunningInJITVM()) {
+      await _spawnDartVMForServe(
+        spawner,
+        directory,
+        apiRootLib,
+        apiRootClass!,
+        address,
+        port,
+        securePort,
+        letsEncrypt,
+        letsEncryptProduction,
+        letsEncryptDir,
+        apiConfig,
+        domains,
+        allowBuild,
+        parametersMessage,
+        enableVMService: false,
+      );
+      return true;
     }
 
     return await _spawnAPIServerIsolate(
@@ -552,7 +579,7 @@ class MyCommandServe extends CommandSourceFileBase {
     return o2;
   }
 
-  Future<void> _spawnDartVMForHotReload(
+  Future<void> _spawnDartVMForServe(
     DartSpawner spawner,
     String directory,
     String? apiRootLib,
@@ -566,8 +593,9 @@ class MyCommandServe extends CommandSourceFileBase {
     String apiConfig,
     Map<String, String> domains,
     bool allowBuild,
-    List<String> parametersMessage,
-  ) async {
+    List<String> parametersMessage, {
+    required bool enableVMService,
+  }) async {
     print(
       '________________________________________________________________________________',
     );
@@ -580,11 +608,27 @@ class MyCommandServe extends CommandSourceFileBase {
       print('');
     }
 
-    print('Enabling Hot Reload...');
-    print('Starting a Dart VM with `--enable-vm-service` for Hot Reload...');
+    if (enableVMService) {
+      print('Enabling Hot Reload...');
+      print('Starting a Dart VM with `--enable-vm-service` for Hot Reload...');
+    } else {
+      print('Starting a Dart VM to serve the API project...');
+    }
     print(
       '================================================================================',
     );
+
+    await spawner.ensureProjectDependenciesResolved();
+
+    var projectBonesAPIVersions = await spawner.getProjectDependencyVersion(
+      'bones_api',
+    );
+
+    if (projectBonesAPIVersions == null) {
+      throw StateError(
+        'Target project (`${await spawner.projectPackageName}`) is not using package `bones_api`: $directory',
+      );
+    }
 
     var process = await spawner.runDartVM(
       'bones_api',
@@ -608,12 +652,13 @@ class MyCommandServe extends CommandSourceFileBase {
           letsEncryptDir,
         ],
         if (allowBuild) '--build',
-        '--hotreload',
+        if (enableVMService) '--hotreload',
         if (apiConfig.isNotEmpty) ...['--config', apiConfig],
         if (domains.isNotEmpty)
-          ...domains.entries.expand((e) => ['--domain', e.key, e.value]),
+          ...domains.entries.expand((e) => ['--domain', '${e.key}=${e.value}']),
       ],
-      enableVMService: true,
+      workingDirectory: directory,
+      enableVMService: enableVMService,
       handleSignals: true,
       redirectOutput: true,
       onSignal: (s) => print('\n## SIGNAL: $s'),
@@ -808,14 +853,41 @@ class MyCommandConsole extends CommandSourceFileBase {
 
     var spawner = DartSpawner(directory: Directory(directory));
 
-    var projectBonesAPIVersions = spawner.getProjectDependencyVersion(
+    await spawner.ensureProjectDependenciesResolved();
+
+    var projectBonesAPIVersions = await spawner.getProjectDependencyVersion(
       'bones_api',
     );
 
     if (projectBonesAPIVersions == null) {
       throw StateError(
-        'Target project (`${spawner.projectPackageName}`) is not using package `bones_api`: $directory',
+        'Target project (`${await spawner.projectPackageName}`) is not using package `bones_api`: $directory',
       );
+    }
+
+    if (!await _isRunningInJITVM()) {
+      var dartBin = await spawner.executablePath('dart') ?? 'dart';
+      var process = await Process.start(
+        dartBin,
+        [
+          'run',
+          'bones_api',
+          'console',
+          '--directory',
+          directory,
+          '--class',
+          apiRootClass,
+          if (verbose) '--verbose',
+        ],
+        workingDirectory: directory,
+        mode: ProcessStartMode.inheritStdio,
+      );
+
+      var exit = await process.exitCode;
+
+      print('Console exit: $exit');
+
+      return exit == 0;
     }
 
     var projectPackageName = (await spawner.projectPackageName)!;
@@ -912,22 +984,75 @@ void main(List<String> args, dynamic parentPort) {
   }
 }
 
-mixin DefaultTemplate {
-  static Uri? _defaultTemplateUri;
+mixin DefaultTemplate on CommandTemplateBase {
+  static String? _defaultTemplatePath;
 
-  Future<bool> configure() async {
-    if (_defaultTemplateUri == null) {
-      var resource = Resource(
-        'package:bones_api/src/template/bones_api_template.tar.gz',
-      );
-      _defaultTemplateUri = await resource.uriResolved;
+  static void resetConfiguration() {
+    _defaultTemplatePath = null;
+  }
+
+  Future<bool> configure({bool allowFileResolution = true}) async {
+    if (_defaultTemplatePath == null) {
+      if (allowFileResolution) {
+        try {
+          var resource = Resource(bonesApiTemplatePackageUri);
+          var uri = await resource.uriResolved;
+          if (uri.isScheme('file')) {
+            var filePath = uri.toFilePath();
+            if (File(filePath).existsSync()) {
+              _defaultTemplatePath = filePath;
+            }
+          }
+        } catch (_) {}
+      }
+      _defaultTemplatePath ??= bonesApiTemplatePackageUri;
     }
 
     return true;
   }
 
-  String? get defaultTemplate {
-    return _defaultTemplateUri!.toFilePath();
+  String get defaultTemplate =>
+      _defaultTemplatePath ?? bonesApiTemplatePackageUri;
+
+  @override
+  Future<Template> loadTemplate(
+    String templatePath, {
+    List<String>? ignorePath,
+    List<Pattern>? ignoreRegexp,
+  }) async {
+    if (templatePath == bonesApiTemplatePackageUri ||
+        (templatePath == _defaultTemplatePath &&
+            !File(templatePath).existsSync())) {
+      var storage = StorageTarGzip.fromCompressed(bonesApiTemplateTarGzBytes);
+      if (ignorePath != null) {
+        storage.ignorePaths.addAll(ignorePath);
+      }
+      if (ignoreRegexp != null) {
+        storage.ignorePaths.addAll(ignoreRegexp);
+      }
+
+      printToConsole('');
+
+      if (storage.ignorePaths.isNotEmpty) {
+        printToConsole(
+          '-- Template ignorePaths(${storage.ignorePaths.length}):',
+        );
+        for (var e in storage.ignorePaths) {
+          printToConsole('   $e');
+        }
+        printToConsole('');
+      }
+
+      printToConsole('-- Loading template:\n   $templatePath');
+
+      return await storage.loadTemplate();
+    }
+
+    return super.loadTemplate(
+      templatePath,
+      ignorePath: ignorePath,
+      ignoreRegexp: ignoreRegexp,
+    );
   }
 
   String usageWithDefaultTemplate(String usage) {
