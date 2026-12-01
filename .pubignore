@@ -20,3 +20,6 @@ pubspec_overrides.yaml
 
 # A separate package (its own `pubspec.yaml`), not part of `bones_api`:
 benchmark/db_users/
+
+# Maintainer build tools not needed in the published package:
+tool/

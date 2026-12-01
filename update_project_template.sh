@@ -24,3 +24,7 @@ fi
 dart pub global activate project_template
 
 dart run project_template prepare -d "$TEMPLATE_DIR" -o "$TEMPLATE_TAR_GZ" -r "^\.git" -r "\.DS_Store$" -r "^\w+\.iml$"
+
+dart run ./tool/embed_template.dart
+
+dart format ./lib/src/template/bones_api_template_data.dart

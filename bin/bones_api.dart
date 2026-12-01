@@ -1,13 +1,75 @@
+import 'dart:developer';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:bones_api/bones_api_server.dart';
+import 'package:bones_api/src/template/bones_api_template_data.dart';
 import 'package:dart_spawner/dart_spawner.dart';
 import 'package:project_template/project_template_cli.dart';
 import 'package:reflection_factory/inspector.dart';
 import 'package:resource_portable/resource.dart';
+
+/// Returns `true` when this CLI runs in a JIT Dart VM (`dart run`,
+/// `dart pub global run`), and `false` as a standalone AOT executable
+/// (`dart install bones_api`, `dart run bones_api@`, `dart build cli`).
+///
+/// Used by `serve` and `console`: `Isolate.spawnUri` (needed to load the
+/// target project's code) only works in a JIT VM, so outside one they spawn a
+/// `dart` process in the project directory instead.
+///
+/// Detection: a product-mode (AOT) runtime has no VM service, and
+/// [Service.getInfo] reports protocol version `0.0` there.
+Future<bool> _isRunningInJITVM() async {
+  var info = await Service.getInfo();
+  return info.majorVersion != 0 || info.minorVersion != 0;
+}
+
+/// Returns [directory] as an absolute path, without a trailing `/.` (or `\.`
+/// on Windows), so `--directory .` becomes the project's real path.
+///
+/// Used by `serve` and `console`, whose spawned `dart` process runs with the
+/// project as its working directory, so a relative path would no longer
+/// resolve to the same place.
+String normalizeProjectDirectoryPath(String directory) {
+  var normalized = Directory(directory).absolute.path;
+  if (normalized.endsWith('/.') || normalized.endsWith(r'\.')) {
+    normalized = normalized.substring(0, normalized.length - 2);
+  }
+  return normalized;
+}
+
+/// Resolves the `--config` value forwarded to a spawned `serve` process.
+///
+/// A path to an existing file becomes an absolute `file:` URI (which
+/// `APIConfig.fromSync` loads), because the spawned process runs in the
+/// project directory, not the caller's. URLs, `file:` URIs and inline
+/// JSON/YAML content are returned unchanged.
+String resolveForwardedApiConfig(String apiConfig) {
+  if (apiConfig.isEmpty) return apiConfig;
+  var trimmed = apiConfig.trim();
+  if (trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('file:/') ||
+      trimmed.startsWith('{') ||
+      trimmed.startsWith('[')) {
+    return apiConfig;
+  }
+  var file = File(apiConfig);
+  if (file.existsSync()) {
+    return file.absolute.uri.toString();
+  }
+  return apiConfig;
+}
+
+/// Makes each `--domain` directory absolute before forwarding it to a spawned
+/// `serve` process, which runs in the project directory (see
+/// [resolveForwardedApiConfig]). Empty directories are kept as they are.
+Map<String, String> resolveForwardedDomains(Map<String, String> domains) =>
+    domains.map(
+      (k, v) => MapEntry(k, v.isEmpty ? v : Directory(v).absolute.path),
+    );
 
 void _log(String ns, String message) {
   print('## [$ns]\t$message');
@@ -294,10 +356,7 @@ class MyCommandServe extends CommandSourceFileBase {
     if (directory == null) {
       requiredParameters.add('--directory ./path/to/project');
     } else {
-      directory = Directory(directory).absolute.path;
-      if (directory.endsWith('/.')) {
-        directory = directory.substring(0, directory.length - 2);
-      }
+      directory = normalizeProjectDirectoryPath(directory);
     }
 
     if (apiRootClass == null) {
@@ -328,7 +387,7 @@ class MyCommandServe extends CommandSourceFileBase {
     if (hotReload) {
       var hotReloadAllowed = await APIHotReload.get().isHotReloadAllowed();
       if (!hotReloadAllowed) {
-        await _spawnDartVMForHotReload(
+        await _spawnDartVMForServe(
           spawner,
           directory,
           apiRootLib,
@@ -343,9 +402,29 @@ class MyCommandServe extends CommandSourceFileBase {
           domains,
           allowBuild,
           parametersMessage,
+          enableVMService: true,
         );
         return true;
       }
+    } else if (!await _isRunningInJITVM()) {
+      await _spawnDartVMForServe(
+        spawner,
+        directory,
+        apiRootLib,
+        apiRootClass!,
+        address,
+        port,
+        securePort,
+        letsEncrypt,
+        letsEncryptProduction,
+        letsEncryptDir,
+        apiConfig,
+        domains,
+        allowBuild,
+        parametersMessage,
+        enableVMService: false,
+      );
+      return true;
     }
 
     return await _spawnAPIServerIsolate(
@@ -552,7 +631,7 @@ class MyCommandServe extends CommandSourceFileBase {
     return o2;
   }
 
-  Future<void> _spawnDartVMForHotReload(
+  Future<void> _spawnDartVMForServe(
     DartSpawner spawner,
     String directory,
     String? apiRootLib,
@@ -566,8 +645,9 @@ class MyCommandServe extends CommandSourceFileBase {
     String apiConfig,
     Map<String, String> domains,
     bool allowBuild,
-    List<String> parametersMessage,
-  ) async {
+    List<String> parametersMessage, {
+    required bool enableVMService,
+  }) async {
     print(
       '________________________________________________________________________________',
     );
@@ -580,11 +660,33 @@ class MyCommandServe extends CommandSourceFileBase {
       print('');
     }
 
-    print('Enabling Hot Reload...');
-    print('Starting a Dart VM with `--enable-vm-service` for Hot Reload...');
+    if (enableVMService) {
+      print('Enabling Hot Reload...');
+      print('Starting a Dart VM with `--enable-vm-service` for Hot Reload...');
+    } else {
+      print('Starting a Dart VM to serve the API project...');
+    }
     print(
       '================================================================================',
     );
+
+    await spawner.ensureProjectDependenciesResolved();
+
+    var projectBonesAPIVersions = await spawner.getProjectDependencyVersion(
+      'bones_api',
+    );
+
+    if (projectBonesAPIVersions == null) {
+      throw StateError(
+        'Target project (`${await spawner.projectPackageName}`) is not using package `bones_api`: $directory',
+      );
+    }
+
+    var resolvedLetsEncryptDir = letsEncryptDir.isEmpty
+        ? ''
+        : Directory(letsEncryptDir).absolute.path;
+    var resolvedApiConfig = resolveForwardedApiConfig(apiConfig);
+    var resolvedDomains = resolveForwardedDomains(domains);
 
     var process = await spawner.runDartVM(
       'bones_api',
@@ -603,17 +705,20 @@ class MyCommandServe extends CommandSourceFileBase {
         securePort,
         if (letsEncrypt) '--lets-encrypt',
         if (letsEncryptProduction) '--lets-encrypt-production',
-        if (letsEncryptDir.isNotEmpty) ...[
+        if (resolvedLetsEncryptDir.isNotEmpty) ...[
           '--lets-encrypt-dir',
-          letsEncryptDir,
+          resolvedLetsEncryptDir,
         ],
         if (allowBuild) '--build',
-        '--hotreload',
-        if (apiConfig.isNotEmpty) ...['--config', apiConfig],
-        if (domains.isNotEmpty)
-          ...domains.entries.expand((e) => ['--domain', e.key, e.value]),
+        if (enableVMService) '--hotreload',
+        if (resolvedApiConfig.isNotEmpty) ...['--config', resolvedApiConfig],
+        if (resolvedDomains.isNotEmpty)
+          ...resolvedDomains.entries.expand(
+            (e) => ['--domain', '${e.key}=${e.value}'],
+          ),
       ],
-      enableVMService: true,
+      workingDirectory: directory,
+      enableVMService: enableVMService,
       handleSignals: true,
       redirectOutput: true,
       onSignal: (s) => print('\n## SIGNAL: $s'),
@@ -798,6 +903,8 @@ class MyCommandConsole extends CommandSourceFileBase {
       throw ArgumentError.notNull('directory');
     }
 
+    directory = normalizeProjectDirectoryPath(directory);
+
     if (apiRootClass == null) {
       throw ArgumentError.notNull('apiRootClass');
     }
@@ -808,14 +915,41 @@ class MyCommandConsole extends CommandSourceFileBase {
 
     var spawner = DartSpawner(directory: Directory(directory));
 
-    var projectBonesAPIVersions = spawner.getProjectDependencyVersion(
+    await spawner.ensureProjectDependenciesResolved();
+
+    var projectBonesAPIVersions = await spawner.getProjectDependencyVersion(
       'bones_api',
     );
 
     if (projectBonesAPIVersions == null) {
       throw StateError(
-        'Target project (`${spawner.projectPackageName}`) is not using package `bones_api`: $directory',
+        'Target project (`${await spawner.projectPackageName}`) is not using package `bones_api`: $directory',
       );
+    }
+
+    if (!await _isRunningInJITVM()) {
+      var dartBin = await spawner.executablePath('dart') ?? 'dart';
+      var process = await Process.start(
+        dartBin,
+        [
+          'run',
+          'bones_api',
+          'console',
+          '--directory',
+          directory,
+          '--class',
+          apiRootClass,
+          if (verbose) '--verbose',
+        ],
+        workingDirectory: directory,
+        mode: ProcessStartMode.inheritStdio,
+      );
+
+      var exit = await process.exitCode;
+
+      print('Console exit: $exit');
+
+      return exit == 0;
     }
 
     var projectPackageName = (await spawner.projectPackageName)!;
@@ -912,22 +1046,95 @@ void main(List<String> args, dynamic parentPort) {
   }
 }
 
-mixin DefaultTemplate {
-  static Uri? _defaultTemplateUri;
+/// Provides the default `bones_api` project template to the `create` and
+/// `info` commands.
+///
+/// It prefers the `bones_api_template.tar.gz` file in the package (shown in
+/// the usage text as a real path). When it can't be resolved to a file, as in
+/// a standalone AOT executable that has no package files, the embedded copy
+/// ([bonesApiTemplateTarGzBytes]) is loaded from memory instead.
+mixin DefaultTemplate on CommandTemplateBase {
+  /// The default template, resolved once by [configure]: the archive's file
+  /// path, or [bonesApiTemplatePackageUri] when only the embedded copy is
+  /// available.
+  static String? _defaultTemplatePath;
 
-  Future<bool> configure() async {
-    if (_defaultTemplateUri == null) {
-      var resource = Resource(
-        'package:bones_api/src/template/bones_api_template.tar.gz',
-      );
-      _defaultTemplateUri = await resource.uriResolved;
+  /// Clears [_defaultTemplatePath], so the next [configure] resolves it again
+  /// (used by tests).
+  static void resetConfiguration() {
+    _defaultTemplatePath = null;
+  }
+
+  /// Resolves [_defaultTemplatePath]. With [allowFileResolution] `false` it
+  /// skips the file lookup and uses the embedded template (used by tests to
+  /// simulate an AOT executable).
+  Future<bool> configure({bool allowFileResolution = true}) async {
+    if (_defaultTemplatePath == null) {
+      if (allowFileResolution) {
+        try {
+          var resource = Resource(bonesApiTemplatePackageUri);
+          var uri = await resource.uriResolved;
+          if (uri.isScheme('file')) {
+            var filePath = uri.toFilePath();
+            if (File(filePath).existsSync()) {
+              _defaultTemplatePath = filePath;
+            }
+          }
+        } catch (_) {
+          // Package URI resolution is unsupported outside a JIT VM (e.g. an
+          // AOT executable): fall back to the embedded template below.
+        }
+      }
+      _defaultTemplatePath ??= bonesApiTemplatePackageUri;
     }
 
     return true;
   }
 
-  String? get defaultTemplate {
-    return _defaultTemplateUri!.toFilePath();
+  String get defaultTemplate =>
+      _defaultTemplatePath ?? bonesApiTemplatePackageUri;
+
+  /// Loads the embedded template when [templatePath] is the default template
+  /// and no archive file exists for it; any other path is loaded as usual.
+  @override
+  Future<Template> loadTemplate(
+    String templatePath, {
+    List<String>? ignorePath,
+    List<Pattern>? ignoreRegexp,
+  }) async {
+    if (templatePath == bonesApiTemplatePackageUri ||
+        (templatePath == _defaultTemplatePath &&
+            !File(templatePath).existsSync())) {
+      var storage = StorageTarGzip.fromCompressed(bonesApiTemplateTarGzBytes);
+      if (ignorePath != null) {
+        storage.ignorePaths.addAll(ignorePath);
+      }
+      if (ignoreRegexp != null) {
+        storage.ignorePaths.addAll(ignoreRegexp);
+      }
+
+      printToConsole('');
+
+      if (storage.ignorePaths.isNotEmpty) {
+        printToConsole(
+          '-- Template ignorePaths(${storage.ignorePaths.length}):',
+        );
+        for (var e in storage.ignorePaths) {
+          printToConsole('   $e');
+        }
+        printToConsole('');
+      }
+
+      printToConsole('-- Loading template:\n   $templatePath');
+
+      return await storage.loadTemplate();
+    }
+
+    return super.loadTemplate(
+      templatePath,
+      ignorePath: ignorePath,
+      ignoreRegexp: ignoreRegexp,
+    );
   }
 
   String usageWithDefaultTemplate(String usage) {
