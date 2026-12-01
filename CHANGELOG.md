@@ -1,3 +1,15 @@
+## 1.37.1
+
+- Project template: updated `lib/src/template/bones_api_template.tar.gz` from
+  `bones_api_template` v1.37.0, so `bones_api create` generates a project
+  compatible with this version:
+  - `pubspec.yaml`: SDK `>=3.13.5 <4.0.0`; `bones_api` ^1.37.0,
+    `reflection_factory` ^2.13.0, `lints` ^6.1.0, `build_runner` ^2.16.2,
+    `test` ^1.33.0 (was `bones_api` ^1.9.29, `lints` ^5.1.1).
+  - `api_root.dart`: `apiConfig` as a super parameter; `module_info.dart`:
+    route handlers typed with `APIRequest` (lints 6 infos).
+  - Sources formatted with the current (tall-style) `dart format`.
+
 ## 1.37.0
 
 A minor version: the `APISecurity` hooks are now awaited (see below).
