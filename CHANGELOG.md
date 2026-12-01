@@ -1,3 +1,32 @@
+## 1.38.0
+
+A minor version: the `bones_api` CLI runs as a standalone AOT executable
+(`dart install bones_api`, `dart run bones_api@`). Before, it failed at
+startup there (see https://github.com/dart-lang/sdk/issues/64955).
+
+- CLI `create` / `info`:
+  - The default project template is embedded in
+    `lib/src/template/bones_api_template_data.dart` and loaded from memory
+    when `bones_api_template.tar.gz` can't be resolved to a file (AOT). Before,
+    `DefaultTemplate.configure()` always resolved the package URI to a file
+    path.
+  - `update_project_template.sh` regenerates the embedded copy with
+    `tool/embed_template.dart`; a test checks it matches the archive.
+- CLI `serve` / `console`:
+  - Outside a JIT VM (where `Isolate.spawnUri` is unavailable) they spawn a
+    `dart` process in the project directory (`dart run bones_api ...`), like
+    `serve --hotreload` already did.
+  - Relative `--directory`, `--config`, `--lets-encrypt-dir` and `--domain`
+    paths are made absolute before being forwarded to the spawned process.
+  - Before spawning, the project's dependencies are resolved and checked to
+    include `bones_api`.
+  - Fix: `--domain` is forwarded as `domain=directory`, the format the option
+    parses (was two separate arguments, mis-parsed by `serve --hotreload`).
+  - Fix: `console` awaits `getProjectDependencyVersion`, so a project that
+    doesn't depend on `bones_api` is reported (the un-awaited `Future` was
+    never `null`).
+- `.pubignore`: excludes `tool/`.
+
 ## 1.37.1
 
 - Project template: updated `lib/src/template/bones_api_template.tar.gz` from

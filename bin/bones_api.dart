@@ -11,11 +11,27 @@ import 'package:project_template/project_template_cli.dart';
 import 'package:reflection_factory/inspector.dart';
 import 'package:resource_portable/resource.dart';
 
+/// Returns `true` when this CLI runs in a JIT Dart VM (`dart run`,
+/// `dart pub global run`), and `false` as a standalone AOT executable
+/// (`dart install bones_api`, `dart run bones_api@`, `dart build cli`).
+///
+/// Used by `serve` and `console`: `Isolate.spawnUri` (needed to load the
+/// target project's code) only works in a JIT VM, so outside one they spawn a
+/// `dart` process in the project directory instead.
+///
+/// Detection: a product-mode (AOT) runtime has no VM service, and
+/// [Service.getInfo] reports protocol version `0.0` there.
 Future<bool> _isRunningInJITVM() async {
   var info = await Service.getInfo();
   return info.majorVersion != 0 || info.minorVersion != 0;
 }
 
+/// Returns [directory] as an absolute path, without a trailing `/.` (or `\.`
+/// on Windows), so `--directory .` becomes the project's real path.
+///
+/// Used by `serve` and `console`, whose spawned `dart` process runs with the
+/// project as its working directory, so a relative path would no longer
+/// resolve to the same place.
 String normalizeProjectDirectoryPath(String directory) {
   var normalized = Directory(directory).absolute.path;
   if (normalized.endsWith('/.') || normalized.endsWith(r'\.')) {
@@ -24,6 +40,12 @@ String normalizeProjectDirectoryPath(String directory) {
   return normalized;
 }
 
+/// Resolves the `--config` value forwarded to a spawned `serve` process.
+///
+/// A path to an existing file becomes an absolute `file:` URI (which
+/// `APIConfig.fromSync` loads), because the spawned process runs in the
+/// project directory, not the caller's. URLs, `file:` URIs and inline
+/// JSON/YAML content are returned unchanged.
 String resolveForwardedApiConfig(String apiConfig) {
   if (apiConfig.isEmpty) return apiConfig;
   var trimmed = apiConfig.trim();
@@ -41,6 +63,9 @@ String resolveForwardedApiConfig(String apiConfig) {
   return apiConfig;
 }
 
+/// Makes each `--domain` directory absolute before forwarding it to a spawned
+/// `serve` process, which runs in the project directory (see
+/// [resolveForwardedApiConfig]). Empty directories are kept as they are.
 Map<String, String> resolveForwardedDomains(Map<String, String> domains) =>
     domains.map(
       (k, v) => MapEntry(k, v.isEmpty ? v : Directory(v).absolute.path),
@@ -1021,13 +1046,28 @@ void main(List<String> args, dynamic parentPort) {
   }
 }
 
+/// Provides the default `bones_api` project template to the `create` and
+/// `info` commands.
+///
+/// It prefers the `bones_api_template.tar.gz` file in the package (shown in
+/// the usage text as a real path). When it can't be resolved to a file, as in
+/// a standalone AOT executable that has no package files, the embedded copy
+/// ([bonesApiTemplateTarGzBytes]) is loaded from memory instead.
 mixin DefaultTemplate on CommandTemplateBase {
+  /// The default template, resolved once by [configure]: the archive's file
+  /// path, or [bonesApiTemplatePackageUri] when only the embedded copy is
+  /// available.
   static String? _defaultTemplatePath;
 
+  /// Clears [_defaultTemplatePath], so the next [configure] resolves it again
+  /// (used by tests).
   static void resetConfiguration() {
     _defaultTemplatePath = null;
   }
 
+  /// Resolves [_defaultTemplatePath]. With [allowFileResolution] `false` it
+  /// skips the file lookup and uses the embedded template (used by tests to
+  /// simulate an AOT executable).
   Future<bool> configure({bool allowFileResolution = true}) async {
     if (_defaultTemplatePath == null) {
       if (allowFileResolution) {
@@ -1040,7 +1080,10 @@ mixin DefaultTemplate on CommandTemplateBase {
               _defaultTemplatePath = filePath;
             }
           }
-        } catch (_) {}
+        } catch (_) {
+          // Package URI resolution is unsupported outside a JIT VM (e.g. an
+          // AOT executable): fall back to the embedded template below.
+        }
       }
       _defaultTemplatePath ??= bonesApiTemplatePackageUri;
     }
@@ -1051,6 +1094,8 @@ mixin DefaultTemplate on CommandTemplateBase {
   String get defaultTemplate =>
       _defaultTemplatePath ?? bonesApiTemplatePackageUri;
 
+  /// Loads the embedded template when [templatePath] is the default template
+  /// and no archive file exists for it; any other path is loaded as usual.
   @override
   Future<Template> loadTemplate(
     String templatePath, {
