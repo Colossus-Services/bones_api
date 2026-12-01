@@ -26,6 +26,15 @@ startup there (see https://github.com/dart-lang/sdk/issues/64955).
     doesn't depend on `bones_api` is reported (the un-awaited `Future` was
     never `null`).
 - `.pubignore`: excludes `tool/`.
+- Project template: updated to `bones_api_template` v1.37.1:
+  - Fix `api-local-dev-memory.yaml`: `db` key `sql.memory` (was `memory`, not
+    a registered adapter), and `APIEntityRepositoryProvider` boots
+    `DBSQLMemoryAdapter` and `DBSQLiteAdapter` too, so `bones_api serve` works
+    with the memory and SQLite configs.
+  - New SQLite configs: `api-local-sqlite.yaml`, `api-local-dev-sqlite.yaml`,
+    `db-tables-sqlite-generated.sql`; `sqlite` test DB type
+    (`env bones_api.test.db.type=sqlite dart test`).
+  - Fix `bin/generate_tables_sql.dart` never exiting.
 
 ## 1.37.1
 
