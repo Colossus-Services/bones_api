@@ -52,7 +52,7 @@ typedef APILogger = void Function(
 /// Bones API Library class.
 class BonesAPI {
   // ignore: constant_identifier_names
-  static const String VERSION = '1.38.0';
+  static const String VERSION = '1.39.0';
 
   static bool _boot = false;
 
@@ -2765,6 +2765,11 @@ enum APIResponseStatus {
   BAD_REQUEST,
   // ignore: constant_identifier_names
   ERROR,
+
+  /// The request conflicts with the current state of the resource (HTTP
+  /// `409`): e.g. registering something that already exists.
+  // ignore: constant_identifier_names
+  CONFLICT,
 }
 
 /// Parses a [APIResponseStatus].
@@ -2792,6 +2797,8 @@ APIResponseStatus? parseAPIResponseStatus(Object o) {
       case 405:
       case 410:
         return APIResponseStatus.NOT_FOUND;
+      case 409:
+        return APIResponseStatus.CONFLICT;
       case 429:
       case 500:
       case 501:
@@ -2826,6 +2833,8 @@ APIResponseStatus? parseAPIResponseStatus(Object o) {
     case 'bad request':
     case 'bad_request':
       return APIResponseStatus.BAD_REQUEST;
+    case 'conflict':
+      return APIResponseStatus.CONFLICT;
     default:
       return null;
   }
@@ -3633,6 +3642,27 @@ class APIResponse<T> extends APIMetricSet with APIPayload {
     ).._copyStartedMetrics(this);
   }
 
+  /// Creates a response of status `CONFLICT` (HTTP `409`): the request
+  /// conflicts with the resource's current state (e.g. it already exists).
+  factory APIResponse.conflict({
+    Map<String, dynamic>? headers,
+    T? payload,
+    Object? payloadDynamic,
+    Object? mimeType,
+    Object? error,
+    Map<String, APIMetric>? metrics,
+  }) {
+    return APIResponse(
+      APIResponseStatus.CONFLICT,
+      headers: headers ?? <String, dynamic>{},
+      payload: payload,
+      payloadDynamic: payloadDynamic,
+      payloadMimeType: mimeType,
+      error: error,
+      metrics: metrics,
+    );
+  }
+
   /// Creates an error response.
   factory APIResponse.error({
     Map<String, dynamic>? headers,
@@ -3726,6 +3756,9 @@ class APIResponse<T> extends APIMetricSet with APIPayload {
 
   /// Returns `true` if [status] is a [APIResponseStatus.BAD_REQUEST].
   bool get isBadRequest => status == APIResponseStatus.BAD_REQUEST;
+
+  /// Returns `true` if [status] is a [APIResponseStatus.CONFLICT].
+  bool get isConflict => status == APIResponseStatus.CONFLICT;
 
   String? getHeader(String headerKey, {String? def}) {
     var val = headers[headerKey];

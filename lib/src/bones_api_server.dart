@@ -4231,6 +4231,12 @@ final class APIServerWorker extends _APIServerBase {
           body: payload ?? apiResponse.error,
           headers: headers,
         );
+      case APIResponseStatus.CONFLICT:
+        return Response(
+          409,
+          body: payload ?? apiResponse.error,
+          headers: headers,
+        );
       case APIResponseStatus.ERROR:
         {
           var error = apiResponse.error ?? '';
