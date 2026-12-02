@@ -610,6 +610,8 @@ void main() {
       for (var s in [404, 405, 410]) {
         expect(parseAPIResponseStatus(s), APIResponseStatus.NOT_FOUND);
       }
+      expect(parseAPIResponseStatus(409), APIResponseStatus.CONFLICT);
+      expect(parseAPIResponseStatus(' Conflict '), APIResponseStatus.CONFLICT);
       for (var s in [429, 500, 501, 503]) {
         expect(parseAPIResponseStatus(s), APIResponseStatus.ERROR);
       }
@@ -778,6 +780,9 @@ void main() {
       expect(APIResponse.notModified().isNotModified, isTrue);
       expect(APIResponse.unauthorized().isUnauthorized, isTrue);
       expect(APIResponse.badRequest().isBadRequest, isTrue);
+      expect(APIResponse.conflict().isConflict, isTrue);
+      expect(APIResponse.conflict().isNotOK, isTrue);
+      expect(APIResponse.conflict().isBadRequest, isFalse);
       expect(APIResponse.notFound().isNotFound, isTrue);
       expect(APIResponse.notFound().isNotOK, isTrue);
     });

@@ -1,3 +1,18 @@
+## 1.39.0
+
+A minor version: a `CONFLICT` response status (HTTP `409`).
+
+- `APIResponseStatus.CONFLICT`: the request conflicts with the current state
+  of the resource (e.g. registering something that already exists). Before,
+  a route could only answer it as `BAD_REQUEST`, `NOT_FOUND` or `ERROR`.
+  - `APIResponse.conflict()` and `APIResponse.isConflict`.
+  - `APIServer`: answered as HTTP `409`, with the payload or error as its
+    body.
+  - `parseAPIResponseStatus`: `409` and `conflict` are `CONFLICT` (a client,
+    e.g. a module proxy, gets it from the HTTP status).
+  - A new enum value: an exhaustive `switch` over `APIResponseStatus` must
+    handle it.
+
 ## 1.38.0
 
 A minor version: the `bones_api` CLI runs as a standalone AOT executable

@@ -215,6 +215,11 @@ class _CovHttpModule extends APIModule {
       (request) => APIResponse.badRequest(error: 'bad-error'),
     );
 
+    routes.any(
+      'conflict',
+      (request) => APIResponse.conflict(error: 'already registered'),
+    );
+
     routes.any('auth', (request) {
       request.authentication = APIAuthentication(
         APIToken('joe', token: 'TK123'),
@@ -692,6 +697,14 @@ void main() {
       var res = await _request('${apiServer.url}cov/badError');
       expect(res.status, equals(400));
       expect(_bodyStr(res), equals('bad-error'));
+    });
+
+    test('conflict: 409 with its error', () async {
+      var res = await _request('${apiServer.url}cov/conflict');
+      expect(res.status, equals(409));
+      expect(_bodyStr(res), equals('already registered'));
+      // As a client parses it:
+      expect(parseAPIResponseStatus(res.status), APIResponseStatus.CONFLICT);
     });
 
     test('authentication: X-Access-Token', () async {
