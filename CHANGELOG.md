@@ -1,3 +1,14 @@
+## 1.39.1
+
+A patch version: the GCS cache's files limit after parallel stores.
+
+- `DBObjectGCSAdapter`: a store checks the cache limits after writing its
+  cache file (before, it checked before the write). In a burst of parallel
+  stores, the last check could run before the burst's cache files were
+  written, and no later check followed: the cache stayed over
+  `cacheFilesLimit`/`cacheLimit` until the next store. This also made the
+  test `the files limit: parallel stores` flaky in CI.
+
 ## 1.39.0
 
 A minor version: a `CONFLICT` response status (HTTP `409`).

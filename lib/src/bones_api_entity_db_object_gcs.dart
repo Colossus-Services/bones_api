@@ -763,13 +763,19 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
         await _checkCacheFileParent(cacheFile);
       }
 
-      _checkCacheDirectoryLimit();
-
       assert(cacheFile.parent.existsSync());
       await cacheFile.writeAsBytes(jsonBytes);
 
       _checkCacheDirectoryLimitUntrackedTotal += jsonBytes.length;
       _checkCacheDirectoryFilesLimitUntrackedTotal++;
+
+      // Only after the write and its tracking: the check this call starts
+      // (or the one it queues) then sees this file, both in the listing and
+      // in the untracked estimate. Started before the write, the last check
+      // of a burst of parallel stores could list (or skip, by the estimate)
+      // before the burst's writes, and nothing checked again: the cache left
+      // over its limit.
+      _checkCacheDirectoryLimit();
     }
 
     return ok;
