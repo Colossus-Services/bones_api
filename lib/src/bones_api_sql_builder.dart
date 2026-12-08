@@ -10,6 +10,7 @@ import 'bones_api_base.dart';
 import 'bones_api_condition_sql.dart';
 import 'bones_api_entity.dart';
 import 'bones_api_entity_annotation.dart';
+import 'bones_api_entity_cipher.dart';
 import 'bones_api_entity_db.dart';
 import 'bones_api_extension.dart';
 import 'bones_api_types.dart';
@@ -1522,7 +1523,15 @@ abstract mixin class SQLGenerator {
   }) {
     if (type.isString) {
       var maximum = entityFieldAnnotations?.maximum.firstOrNull;
-      return maximum != null && maximum > 0 ? 'VARCHAR($maximum)' : 'VARCHAR';
+      if (maximum == null || maximum <= 0) return 'VARCHAR';
+
+      // An encrypted field's `maximum` is of its plain value: its column
+      // holds the (longer) encrypted value.
+      if (entityFieldAnnotations?.hasEncrypted ?? false) {
+        maximum = EntityFieldCipherAESGCM.encryptedLength(maximum.toInt());
+      }
+
+      return 'VARCHAR($maximum)';
     } else if (type.isBool) {
       return 'BOOLEAN';
     } else if (type.isDateTime) {

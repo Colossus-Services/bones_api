@@ -688,6 +688,17 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
                 ),
           );
 
+  /// Cache of [encryptedFields]: built once from [fieldsEntityAnnotations].
+  Set<String>? _encryptedFields;
+
+  /// The names of the fields annotated with `EntityField.encrypted()`
+  /// (stored encrypted by a `DBEntityRepository`: see `EntityFieldCipher`).
+  Set<String> encryptedFields() => _encryptedFields ??= Set.unmodifiable(
+    fieldsEntityAnnotations().entries
+        .where((e) => e.value.hasEncrypted)
+        .map((e) => e.key),
+  );
+
   Map<String, TypeInfo> fieldsWithType(
     bool Function(String fieldName, TypeInfo fieldType) typeFilter, [
     O? o,

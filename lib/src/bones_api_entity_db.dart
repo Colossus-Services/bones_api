@@ -1011,6 +1011,18 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
     ),
   );
 
+  @override
+  bool isEncryptedField(String entityOrTableName, String field) {
+    var entityRepository = getEntityRepository(
+      name: entityOrTableName,
+      tableName: entityOrTableName,
+    );
+    if (entityRepository is! DBEntityRepository) return false;
+
+    var fieldsEncryption = entityRepository.repositoryAdapter.fieldsEncryption;
+    return fieldsEncryption?.encryptedFieldOf(field) != null;
+  }
+
   /// This adapter's own repository (not the parent's or known providers').
   EntityRepository<O>? _getLocalEntityRepository<O extends Object>({
     O? obj,
@@ -1337,6 +1349,24 @@ class DBRepositoryAdapter<O> with Initializable {
   }) : tableName = tableName ?? name,
        type = type ?? O;
 
+  /// The [EntityHandler] of the stored entity, set by its
+  /// [DBEntityRepository]: for [fieldsEncryption].
+  EntityHandler<O>? _entityHandler;
+
+  /// The encryption of the entity's `EntityField.encrypted()` fields, or
+  /// `null` if it has none (or no [EntityHandler] was set). Resolved on the
+  /// first use, after the entity's fields are known: [doInsert] and
+  /// [doUpdate] encrypt them, the single path into every [DBAdapter];
+  /// [DBEntityRepository.resolveEntities] decrypts them.
+  late final DBEntityFieldsEncryption? fieldsEncryption =
+      switch (_entityHandler) {
+        var entityHandler? => DBEntityFieldsEncryption.forEntity(
+          tableName,
+          entityHandler,
+        ),
+        null => null,
+      };
+
   @override
   FutureOr<InitializationResult> initialize() =>
       databaseAdapter.ensureInitialized(parent: this);
@@ -1442,7 +1472,7 @@ class DBRepositoryAdapter<O> with Initializable {
     name,
     tableName,
     o,
-    fields,
+    fieldsEncryption?.encryptFields(fields) ?? fields,
     idFieldName: idFieldName,
     preFinish: preFinish,
   );
@@ -1461,7 +1491,7 @@ class DBRepositoryAdapter<O> with Initializable {
     tableName,
     o,
     id,
-    fields,
+    fieldsEncryption?.encryptFields(fields) ?? fields,
     idFieldName: idFieldName,
     preFinish: preFinish,
     allowAutoInsert: allowAutoInsert,
@@ -1501,7 +1531,10 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     DBRepositoryAdapter<O>? repositoryAdapter,
     super.type,
   }) : repositoryAdapter =
-           repositoryAdapter ?? adapter.createRepositoryAdapter<O>(name)!;
+           repositoryAdapter ?? adapter.createRepositoryAdapter<O>(name)! {
+    // For its `fieldsEncryption` (the encrypted fields of the entity).
+    this.repositoryAdapter._entityHandler ??= entityHandler;
+  }
 
   @override
   FutureOr<InitializationResult> initialize() => provider
@@ -2120,6 +2153,14 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
           : results.toList();
     }
 
+    // The encrypted fields, decrypted before the entities are built (the
+    // single path of the loaded rows; not `EntityHandler.createFromMap`,
+    // also used for JSON input, never encrypted).
+    var fieldsEncryption = repositoryAdapter.fieldsEncryption;
+    if (fieldsEncryption != null) {
+      entries = fieldsEncryption.decryptRows(entries);
+    }
+
     var fieldsListEntity = _fieldsListEntity;
 
     if (fieldsListEntity.isNotEmpty) {
@@ -2715,6 +2756,99 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         return id; // pre-finish
       },
     );
+  }
+
+  /// Encrypts the plain values stored in the `EntityField.encrypted()`
+  /// fields: values stored before the field was encrypted (or with no
+  /// [EntityFieldCipher], in development). Returns the number of entities
+  /// updated (`0` when run again).
+  ///
+  /// A [store] doesn't encrypt them: loaded, a plain value is the entity's
+  /// value, and an unchanged field is not stored again. So the rows are read
+  /// as stored ([batchSize] per select, by ID), and only the plain fields of
+  /// each entity are updated (encrypted by `DBRepositoryAdapter.doUpdate`).
+  ///
+  /// - Throws a [StateError] without an [EntityFieldCipher.global].
+  Future<int> encryptPlainFields({int batchSize = 200}) async {
+    checkNotClosed();
+
+    var fieldsEncryption = repositoryAdapter.fieldsEncryption;
+    if (fieldsEncryption == null) return 0;
+
+    if (EntityFieldCipher.global == null) {
+      throw StateError(
+        "Can't encrypt the plain fields of `$name`: no `EntityFieldCipher` "
+        "configured (`${EntityFieldCipherAESGCM.configKey}`)",
+      );
+    }
+
+    if (batchSize < 1) batchSize = 1;
+
+    var idFieldName = entityHandler.idFieldName();
+    var tableScheme = await repositoryAdapter.getTableScheme();
+    var idColumn = tableScheme.idFieldName ?? idFieldName;
+
+    var updated = 0;
+
+    for (var offset = 0; ; offset += batchSize) {
+      final (op, _) = newSelectOperation(
+        null,
+        ConditionANY(),
+        EntityResolutionRules.innocuous,
+      );
+
+      // The rows as stored: not `resolveEntities` (decrypts them).
+      var rows = await repositoryAdapter.doSelectAll<Map<String, dynamic>>(
+        op,
+        limit: batchSize,
+        offset: offset,
+        orderByID: true,
+        preFinish: (rows) => rows.map((r) => Map.of(r)).toList(),
+      );
+
+      for (var row in rows) {
+        var plainFields = fieldsEncryption.plainFieldsOfRow(row);
+        if (plainFields.isEmpty) continue;
+
+        var id = row[idColumn] ?? row[idFieldName];
+        if (id == null) continue;
+
+        var o = await selectByID(id);
+        if (o == null) continue;
+
+        var opUpdate = TransactionOperationUpdate(
+          name,
+          false,
+          operationExecutor,
+          o,
+        );
+
+        await repositoryAdapter.doUpdate(
+          opUpdate,
+          o,
+          id,
+          plainFields,
+          idFieldName: idFieldName,
+          preFinish: (id) {
+            trackEntity(o, stored: true);
+            return id; // pre-finish
+          },
+        );
+
+        ++updated;
+      }
+
+      if (rows.length < batchSize) break;
+    }
+
+    if (updated > 0) {
+      _log.info(
+        'Encrypted the plain fields of $updated `$name` entities: '
+        '${fieldsEncryption.encryptedFields.toList()}',
+      );
+    }
+
+    return updated;
   }
 
   @override

@@ -793,6 +793,16 @@ class ConditionSQLEncoder extends ConditionEncoder {
     var keys = c.keys;
     var key0 = keys.first as ConditionKeyField;
 
+    // An encrypted field's stored values are all different, even for the
+    // same value (random nonce): a condition on it would never match. The
+    // condition is not in the error: it may have a literal (secret) value.
+    if (schemeProvider.isEncryptedField(tableName, key0.name)) {
+      throw ConditionEncodingError(
+        "Can't query the encrypted field `${key0.name}` "
+        "(`EntityField.encrypted()`) of `$tableName`",
+      );
+    }
+
     return _requireTableScheme(tableName).resolveMapped((tableScheme) {
       var fieldName = key0.name;
       var tableFieldName = tableScheme.resolveTableFieldName(fieldName);

@@ -1,3 +1,45 @@
+## 1.40.0
+
+A minor version: encrypted entity fields (`EntityField.encrypted()`), stored
+encrypted with AES-256-GCM.
+
+- `EntityField.encrypted()`: a `String` field encrypted when stored by a
+  `DBEntityRepository` and decrypted when loaded. The entity, and so the app,
+  always has the plain value. It works with every adapter: SQL (PostgreSQL,
+  MySQL, SQLite, `DBSQLMemoryAdapter`) and object (memory, directory, GCS).
+  - `null` and empty values are stored as they are.
+  - It can't be `unique`, `indexed` or in a query condition: each encryption
+    of a value is different (a random nonce). A condition on it throws a
+    `ConditionEncodingError`.
+  - An invalid value (e.g. over its `maximum`) is masked in its
+    `EntityFieldInvalid` (`EntityField.encryptedValueMask`): its message is
+    logged.
+  - Its column's size fits the encrypted value: `VARCHAR` of
+    `EntityFieldCipherAESGCM.encryptedLength(maximum)` (MySQL: of the
+    preferred size; `MEDIUMTEXT` when over 16383).
+  - Decrypting doesn't hide the value from responses: an API response still
+    needs access rules (`EntityAccessRules.blockFields`).
+- `EntityFieldCipher`: the cipher of the encrypted fields, registered per
+  `Isolate` in `EntityFieldCipher.global`.
+  - `EntityFieldCipherAESGCM`: AES-256-GCM. An encrypted value is
+    `enc:v1:<keyId>:<base64url(nonce ‖ ciphertext ‖ tag)>`, bound to its
+    table and field (associated data: `<table>.<field>`). Several keys
+    support rotation: the `current` one encrypts, and any of them decrypts.
+    Errors never contain a value or a key.
+- `APIRoot`: registers the cipher from the config key `entity_field_encryption`
+  (`current` and `keys`, each a base64 key of 32 bytes:
+  `openssl rand -base64 32`). With encrypted fields and no key:
+  - in development (`development: true`), a warning is logged and the values
+    are stored NOT encrypted;
+  - otherwise, the API doesn't start (a `StateError` that explains how to
+    configure it).
+- `DBEntityRepository.encryptPlainFields()`: encrypts the plain values stored
+  before a field was encrypted (they load as they are). Returns the number of
+  entities updated.
+- `EntityHandler.encryptedFields()`: the names of the encrypted fields.
+- `SchemeProvider.isEncryptedField`.
+- Dependency: `pointycastle: ^4.0.0`.
+
 ## 1.39.1
 
 A patch version: the GCS cache's files limit after parallel stores.

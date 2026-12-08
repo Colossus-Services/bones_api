@@ -10,6 +10,7 @@ import 'bones_api_condition_encoder.dart';
 import 'bones_api_condition_sql.dart';
 import 'bones_api_entity.dart';
 import 'bones_api_entity_annotation.dart';
+import 'bones_api_entity_cipher.dart';
 import 'bones_api_entity_db.dart';
 import 'bones_api_entity_db_sql.dart';
 import 'bones_api_error_zone.dart';
@@ -762,6 +763,15 @@ class DBMySQLAdapter extends DBSQLAdapter<DBMySqlConnectionWrapper>
 
     if (sqlType == 'VARCHAR') {
       var sz = getVarcharPreferredSize(column);
+
+      // An encrypted field holds the (longer) encrypted value of a value of
+      // the preferred size. Over the size of a `VARCHAR` that fits a row
+      // (64KB per row, `utf8mb4`): `MEDIUMTEXT`.
+      if (entityFieldAnnotations?.hasEncrypted ?? false) {
+        sz = EntityFieldCipherAESGCM.encryptedLength(sz);
+        if (sz > 16383) return 'MEDIUMTEXT';
+      }
+
       return 'VARCHAR($sz)';
     } else if (sqlType == 'DECIMAL') {
       return 'DECIMAL(27,12)';

@@ -1007,6 +1007,13 @@ abstract class SchemeProvider {
     });
   }
 
+  /// Returns `true` if [field] of the entity or table [entityOrTableName] is
+  /// stored encrypted (`EntityField.encrypted()`): it can't be in a query
+  /// condition (each encryption of a value is different). Used by
+  /// `ConditionSQLEncoder.keyFieldToSQL`. Default: `false` (overridden by
+  /// `DBAdapter`).
+  bool isEncryptedField(String entityOrTableName, String field) => false;
+
   /// Returns the [type] for the [field] at [tableName] or by [entityName].
   FutureOr<TypeInfo?> getFieldType(
     String field, {
