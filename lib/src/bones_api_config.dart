@@ -640,6 +640,10 @@ class APIConfig {
     return 'APIConfig$src$json';
   }
 
-  bool _maskField(String key) =>
-      Json.standardJsonMaskField(key, extraKeys: const <String>{'token'});
+  /// The masked fields of [toString]: also the whole
+  /// `entity_field_encryption` (its keys, `EntityFieldCipherAESGCM.fromConfig`).
+  bool _maskField(String key) => Json.standardJsonMaskField(
+    key,
+    extraKeys: const <String>{'token', 'entity_field_encryption'},
+  );
 }

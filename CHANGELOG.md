@@ -33,6 +33,8 @@ encrypted with AES-256-GCM.
     are stored NOT encrypted;
   - otherwise, the API doesn't start (a `StateError` that explains how to
     configure it).
+- `APIConfig.toString`: the `entity_field_encryption` section is masked, so its
+  keys aren't printed (e.g. by `APIServer.run` with `verbose`).
 - `DBEntityRepository.encryptPlainFields()`: encrypts the plain values stored
   before a field was encrypted (they load as they are). Returns the number of
   entities updated.

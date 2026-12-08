@@ -349,6 +349,19 @@ void main() {
       expect((cipher as EntityFieldCipherAESGCM).currentKeyId, equals('k1'));
     });
 
+    test('the keys are masked in the config\'s `toString`', () {
+      var key = base64.encode(_key(7));
+      var config = APIConfig({
+        'entity_field_encryption': {
+          'current': 'k7',
+          'keys': {'k7': key},
+        },
+        'name': 'x',
+      });
+      expect('$config', isNot(contains(key)));
+      expect('$config', contains('entity_field_encryption'));
+    });
+
     test('an invalid config: not started', () {
       EntityFieldCipher.global = null;
 
