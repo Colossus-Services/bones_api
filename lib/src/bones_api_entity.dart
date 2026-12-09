@@ -73,8 +73,19 @@ class EntityHandlerProvider {
 
   final Map<Type, EntityHandler> _entityHandlers = <Type, EntityHandler>{};
 
+  /// See [registryGeneration].
+  static int _registryGeneration = 0;
+
+  /// A counter of the [EntityHandler]s registered, in any
+  /// [EntityHandlerProvider] (of this `Isolate`): a cache of what isn't
+  /// registered yet (e.g. `APIRouteHandler.sensitiveParameters`' pending
+  /// entity types) is checked again only when it changed, not at each use.
+  @internal
+  static int get registryGeneration => _registryGeneration;
+
   void _register<O>(EntityHandler<O> entityHandler) {
     _entityHandlers[entityHandler.type] = entityHandler;
+    ++_registryGeneration;
   }
 
   EntityHandler<O>? getEntityHandler<O>({
@@ -688,19 +699,43 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
                 ),
           );
 
+  /// If this handler knows its entity's fields ([fieldsNames],
+  /// [fieldsTypes], [fieldsEntityAnnotations]) without throwing. Always
+  /// `true`, except for a `GenericEntityHandler` that has seen no entity yet
+  /// (see its override).
+  ///
+  /// Checked by the `*IfKnown` methods ([encryptedFieldsIfKnown],
+  /// [hasEncryptedFieldsDeepIfKnown]) before reading the fields, so that the
+  /// paths that run on every query, store and log line (e.g.
+  /// `DBRepositoryAdapter.fieldsEncryption`, [describeEntity]) never throw
+  /// and catch a [StateError] at each call while the fields are unknown.
+  bool get knowsFields => true;
+
   /// Cache of [encryptedFields]: built once from [fieldsEntityAnnotations].
   Set<String>? _encryptedFields;
 
   /// The names of the fields annotated with `EntityField.encrypted()`
   /// (stored encrypted by a `DBEntityRepository`: see `EntityFieldCipher`).
+  ///
+  /// Throws a [StateError] if this entity's fields are not known yet (see
+  /// [encryptedFieldsIfKnown]).
   Set<String> encryptedFields() => _encryptedFields ??= Set.unmodifiable(
     fieldsEntityAnnotations().entries
         .where((e) => e.value.hasEncrypted)
         .map((e) => e.key),
   );
 
-  /// Cache of [hasEncryptedFieldsDeep]: resolved once (fixed fields and
-  /// types), only when known (not cached while it throws).
+  /// [encryptedFields], or `null` if this entity's fields are not known yet
+  /// ([knowsFields]): never throws.
+  Set<String>? encryptedFieldsIfKnown() {
+    var encryptedFields = _encryptedFields;
+    if (encryptedFields != null) return encryptedFields;
+    return knowsFields ? this.encryptedFields() : null;
+  }
+
+  /// Cache of [hasEncryptedFieldsDeepIfKnown] (and [hasEncryptedFieldsDeep]):
+  /// resolved once (fixed fields and types), only when known: not while this
+  /// entity's fields, or a referenced entity's, are unknown.
   bool? _hasEncryptedFieldsDeepResolved;
 
   /// If this entity, or an entity it references (a field of an entity type,
@@ -708,16 +743,52 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
   /// [encryptedFields]: its `toString` (often its JSON, with the referenced
   /// entities) may show their plain values. See [describeEntity].
   ///
-  /// Throws a [StateError] if this entity's fields are not known yet (a
-  /// `GenericEntityHandler` with no entity seen).
-  bool hasEncryptedFieldsDeep() =>
-      _hasEncryptedFieldsDeepResolved ??= _hasEncryptedFieldsDeepImpl({});
+  /// - Throws a [StateError] if this entity's fields are not known yet (a
+  ///   `GenericEntityHandler` with no entity seen).
+  /// - `true` (not cached) if a referenced entity's fields are not known yet:
+  ///   it may have them.
+  ///
+  /// See [hasEncryptedFieldsDeepIfKnown], which never throws.
+  bool hasEncryptedFieldsDeep() {
+    var hasEncryptedFields = hasEncryptedFieldsDeepIfKnown();
+    if (hasEncryptedFields != null) return hasEncryptedFields;
 
-  /// [hasEncryptedFieldsDeep] of this entity, skipping the [traversed] types
-  /// (a cycle of references): only the top call caches its result.
-  bool _hasEncryptedFieldsDeepImpl(Set<Type> traversed) {
+    if (!knowsFields) {
+      throw StateError(
+        "The fields of `$type` are not known yet: no entity instance "
+        "presented to its `EntityHandler` yet",
+      );
+    }
+
+    // A referenced entity's fields are not known yet: it may have them.
+    return true;
+  }
+
+  /// [hasEncryptedFieldsDeep], or `null` if it can't be known yet: this
+  /// entity's fields, or a referenced entity's (without an encrypted field
+  /// found), are not known yet ([knowsFields]). Never throws.
+  bool? hasEncryptedFieldsDeepIfKnown() {
+    var resolved = _hasEncryptedFieldsDeepResolved;
+    if (resolved != null) return resolved;
+
+    // Cached only when known: checked again at the next call otherwise.
+    return _hasEncryptedFieldsDeepResolved = _hasEncryptedFieldsDeepImpl({});
+  }
+
+  /// [hasEncryptedFieldsDeepIfKnown] of this entity, skipping the
+  /// [traversed] types (a cycle of references): only the top call caches its
+  /// result.
+  /// - `true` as soon as an encrypted field is found (also when another
+  ///   referenced entity's fields are unknown).
+  /// - `null` if no encrypted field is found and some fields are unknown.
+  bool? _hasEncryptedFieldsDeepImpl(Set<Type> traversed) {
     if (!traversed.add(type)) return false;
-    if (encryptedFields().isNotEmpty) return true;
+
+    var encryptedFields = encryptedFieldsIfKnown();
+    if (encryptedFields == null) return null;
+    if (encryptedFields.isNotEmpty) return true;
+
+    var someUnknown = false;
 
     for (var fieldType in fieldsTypes().values) {
       var entityType = fieldType.entityType;
@@ -726,15 +797,14 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
       var handler = getEntityHandler(type: entityType);
       if (handler == null) continue;
 
-      try {
-        if (handler._hasEncryptedFieldsDeepImpl(traversed)) return true;
-      } on StateError {
-        // A referenced entity's fields not known yet: may have them.
-        return true;
-      }
+      var referencedHasEncryptedFields = handler._hasEncryptedFieldsDeepImpl(
+        traversed,
+      );
+      if (referencedHasEncryptedFields == true) return true;
+      if (referencedHasEncryptedFields == null) someUnknown = true;
     }
 
-    return false;
+    return someUnknown ? null : false;
   }
 
   /// A description of [o] safe for logs and errors: its `toString`, unless
@@ -743,14 +813,17 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
   /// entity's `toString` (often its JSON) may show their plain values. Used
   /// by the transactions' and repositories' logs, the operations' and
   /// `EntityFieldInvalid`'s `toString` (see [describeEntityOf]).
+  ///
+  /// A handler that doesn't know its entity's fields yet ([knowsFields]: a
+  /// `GenericEntityHandler` with no entity seen) learns them from [o], as
+  /// when encoding it to JSON ([inspectObject]): otherwise every entity it
+  /// handles would be masked, and the fields looked for again, at each call
+  /// (e.g. each commit log).
   String describeEntity(O o) {
-    bool hasEncryptedFields;
-    try {
-      hasEncryptedFields = hasEncryptedFieldsDeep();
-    } on StateError {
-      // The entity's fields are not known yet (no entity seen): masked.
-      hasEncryptedFields = true;
-    }
+    if (!knowsFields) inspectObject(o);
+
+    // Still unknown (e.g. a referenced entity's fields): masked.
+    var hasEncryptedFields = hasEncryptedFieldsDeepIfKnown() ?? true;
     if (!hasEncryptedFields) return '$o';
 
     Object? id;
@@ -3016,6 +3089,35 @@ class GenericEntityHandler<O extends Entity> extends EntityHandler<O> {
   /// Cache of [fieldsNames], filled by [inspectObject].
   List<String>? _fieldsNames;
 
+  /// If [knowsFields] already tried to learn the fields from a
+  /// [createDefault] instance ([inspectObject] of `null`): tried only once,
+  /// as it creates nothing on a later call either (no `instantiatorDefault`,
+  /// or one that is asynchronous or doesn't return an [O]), and every entity
+  /// seen later is inspected anyway (stored, encoded or described). Without
+  /// it, each check while the fields are unknown would call [createDefault]
+  /// again.
+  bool _defaultInstanceInspectionTried = false;
+
+  /// `false` while this handler has seen no entity (no `sampleEntity`, and
+  /// no [createDefault] instance): its fields are only known from an
+  /// instance ([inspectObject]).
+  @override
+  bool get knowsFields {
+    if (_fieldsNames != null) return true;
+
+    if (!_defaultInstanceInspectionTried) {
+      _defaultInstanceInspectionTried = true;
+      try {
+        inspectObject(null);
+      } catch (_) {
+        // An `instantiatorDefault` that fails: no instance to learn from
+        // (this getter never throws: see `EntityHandler.knowsFields`).
+      }
+    }
+
+    return _fieldsNames != null;
+  }
+
   @override
   String idFieldName([O? o]) => _inspectedOrThrow(
     o,
@@ -4735,8 +4837,31 @@ class EntityRepositoryProvider
   FutureOr<InitializationResult> initialize() => InitializationResult.ok(this);
 
   @override
-  // ignore: discarded_futures
-  bool close() => super.close() as bool;
+  bool close() {
+    // ignore: discarded_futures
+    var closed = super.close() as bool;
+    // Its repositories are no longer found through it:
+    if (closed) notifyRegistryChanged();
+    return closed;
+  }
+
+  /// See [registryGeneration].
+  static int _registryGeneration = 0;
+
+  /// A counter of the changes to the repositories' registry, in any
+  /// [EntityRepositoryProvider] (of this `Isolate`): a repository registered
+  /// or closed, a provider made known to another or closed. A cache of a
+  /// repository lookup's result (also of a miss: e.g. `DBAdapter`'s
+  /// `isEncryptedField`) is valid while it doesn't change.
+  @internal
+  static int get registryGeneration => _registryGeneration;
+
+  /// Increments [registryGeneration]: called by every
+  /// [registerEntityRepository] and [notifyKnownEntityRepositoryProvider]
+  /// (also of the implementations outside this class, as `DBAdapter`), and
+  /// by the providers' and repositories' `close`.
+  @internal
+  static void notifyRegistryChanged() => ++_registryGeneration;
 
   void registerEntityRepository<O extends Object>(
     EntityRepository<O> entityRepository,
@@ -4744,6 +4869,7 @@ class EntityRepositoryProvider
     checkNotClosed();
 
     _entityRepositories[entityRepository.type] = entityRepository;
+    notifyRegistryChanged();
   }
 
   List<EntityRepository> get registeredEntityRepositories =>
@@ -4921,7 +5047,9 @@ class EntityRepositoryProvider
 
   void notifyKnownEntityRepositoryProvider(EntityRepositoryProvider provider) {
     if (!identical(provider, globalProvider)) {
-      _knownEntityRepositoryProviders.add(provider);
+      if (_knownEntityRepositoryProviders.add(provider)) {
+        notifyRegistryChanged();
+      }
     }
   }
 
@@ -5913,8 +6041,13 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
   }
 
   @override
-  // ignore: discarded_futures
-  bool close() => super.close() as bool;
+  bool close() {
+    // ignore: discarded_futures
+    var closed = super.close() as bool;
+    // No longer found by a repository lookup:
+    if (closed) EntityRepositoryProvider.notifyRegistryChanged();
+    return closed;
+  }
 
   bool isOfEntityType(Object? o) {
     if (o == null) return false;
