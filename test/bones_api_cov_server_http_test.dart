@@ -204,6 +204,9 @@ class _CovHttpModule extends APIModule {
       throw StateError('async failure');
     });
 
+    // Thrown in the call (caught by `APIModule.call`):
+    routes.any('throwSync', (request) => throw StateError('sync failure'));
+
     routes.any('cyclic', (request) {
       var l = <Object?>[];
       l.add(l);
@@ -668,7 +671,9 @@ void main() {
 
       var res2 = await _request('${apiServer.url}cov/error');
       expect(res2.status, equals(500));
-      expect(_bodyStr(res2), equals('boom\n#0 fake'));
+      // Not in development: its stack trace not sent (see the development
+      // group below).
+      expect(_bodyStr(res2), equals('boom'));
       expect(res2.headers.contentType?.mimeType, equals('text/plain'));
 
       var res3 = await _request('${apiServer.url}cov/errorNoStack');
@@ -678,6 +683,12 @@ void main() {
       var res4 = await _request('${apiServer.url}cov/throwAsync');
       expect(res4.status, equals(500));
       expect(_bodyStr(res4), contains('async failure'));
+      // Not in development: no stack trace (only in the server's log).
+      expect(_bodyStr(res4), isNot(contains('.dart')));
+
+      var res4b = await _request('${apiServer.url}cov/throwSync');
+      expect(res4b.status, equals(500));
+      expect(_bodyStr(res4b), equals('ERROR: Bad state: sync failure'));
 
       var res5 = await _request('${apiServer.url}cov/cyclic');
       expect(res5.status, equals(500));
@@ -799,6 +810,10 @@ void main() {
       ]) {
         expect(body, isNot(contains(secret)), reason: secret);
       }
+
+      // Not in development: no stack trace.
+      expect(apiServer.sendsStackTraces, isFalse);
+      expect(body, isNot(contains('.dart')));
     });
 
     test('payload errors', () async {
@@ -853,6 +868,47 @@ void main() {
       var closedPort = await resolveFreePort(6900);
       expect(await getURLAsString('http://localhost:$closedPort/x'), isNull);
       expect(await getURLAsByteArray('http://localhost:$closedPort/x'), isNull);
+    });
+  });
+
+  group('APIServer HTTP (development)', () {
+    test('a 500 with its stack trace', () async {
+      var port = await resolveFreePort(6250);
+
+      var apiServer = APIServer(
+        _CovHttpAPIRoot('cov-http-dev', {'development': true}),
+        'localhost',
+        port,
+        logToConsole: false,
+        maxPayloadLength: 1024,
+      );
+
+      await apiServer.start();
+      addTearDown(apiServer.stop);
+
+      expect(apiServer.sendsStackTraces, isTrue);
+
+      var resError = await _request('${apiServer.url}cov/error');
+      expect(resError.status, equals(500));
+      expect(_bodyStr(resError), equals('boom\n#0 fake'));
+
+      for (var route in ['throwSync', 'throwAsync']) {
+        var res = await _request('${apiServer.url}cov/$route');
+        expect(res.status, equals(500));
+        expect(_bodyStr(res), contains('failure'), reason: route);
+        expect(_bodyStr(res), contains('.dart'), reason: route);
+      }
+
+      // Failing before its `APIRequest` (a payload over `maxPayloadLength`):
+      var res = await _request(
+        '${apiServer.url}cov/ok',
+        method: 'POST',
+        headers: {'content-type': 'application/octet-stream'},
+        body: List<int>.filled(2048, 1),
+      );
+      expect(res.status, equals(500));
+      expect(_bodyStr(res), contains('exceeds `maxPayloadLength`'));
+      expect(_bodyStr(res), contains('.dart'));
     });
   });
 

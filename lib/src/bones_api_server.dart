@@ -1591,6 +1591,16 @@ abstract class _APIServerBase extends APIServerConfig {
   /// The API root of this server.
   final APIRoot apiRoot;
 
+  /// If a `500` response's body has the error's stack trace: only in
+  /// development (its [apiRoot]'s `APIConfig.development`, also in a
+  /// worker's copy). Otherwise only the error's message: the stack trace is
+  /// in the server's log (`SEVERE`), not sent to the client (it exposes the
+  /// server's code and paths).
+  ///
+  /// Not by this server's [development]: no `APIServer` constructor sets it
+  /// (`APIServerConfig.fromArgs`' `--development` doesn't reach it).
+  bool get sendsStackTraces => apiRoot.apiConfig.development;
+
   _APIServerBase(
     this.apiRoot, {
     super.name,
@@ -2666,7 +2676,9 @@ class APIServer extends _APIServerBase {
             );
           },
           onError: (e, s) {
-            return apiResponse.asError(error: 'ERROR: $e\n$s');
+            // The stack trace in `stackTrace`, not in the message: sent to
+            // the client only in development ([sendsStackTraces]).
+            return apiResponse.asError(error: 'ERROR: $e', stackTrace: s);
           },
         ),
       );
@@ -3852,7 +3864,11 @@ final class APIServerWorker extends _APIServerBase {
     var message = 'ERROR processing request:\n\n$requestStr';
     _log.severe(message, error, stack);
 
-    return Response.internalServerError(body: '$message\n\n$error\n$stack');
+    // The stack trace (logged above) only in development: it exposes the
+    // server's code and paths to the client.
+    var stackStr = sendsStackTraces ? '\n$stack' : '';
+
+    return Response.internalServerError(body: '$message\n\n$error$stackStr');
   }
 
   /// [request] (not converted to an [APIRequest]) for [_errorResponse]'s log
@@ -4271,7 +4287,12 @@ final class APIServerWorker extends _APIServerBase {
 
           _log.severe('500 Internal Server Error', error, stackTrace);
 
-          var errorContent = stackTrace != null ? '$error\n$stackTrace' : error;
+          // The stack trace (logged above) only in development
+          // ([sendsStackTraces]). Without it, an error that's a JSON value
+          // (e.g. a `Map`) stays decodable by the client.
+          var errorContent = stackTrace != null && sendsStackTraces
+              ? '$error\n$stackTrace'
+              : error;
 
           var retError = _resolveBodySync(errorContent, apiResponse);
 

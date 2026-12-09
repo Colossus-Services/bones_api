@@ -42,6 +42,12 @@ class APIDBModule extends APIModule {
 
   bool get development => apiConfig.development;
 
+  /// The stack trace [s] of an error shown in an HTML page (after its
+  /// message): only in [development] (a page reached with
+  /// `onlyOnDevelopment: false` doesn't expose the server's code), as the
+  /// `APIServer`'s `500` responses (`sendsStackTraces`).
+  String _stackTraceInPage(StackTrace s) => development ? '\n$s' : '';
+
   @override
   String? get defaultRouteName => 'tables';
 
@@ -801,7 +807,7 @@ class APIDBModule extends APIModule {
         content.add(
           '<pre>Parameters: ${Json.encode(parameters, pretty: true)}</pre>\n',
         );
-        content.add('<pre>ERROR:\n$e\n$s\n</pre>');
+        content.add('<pre>ERROR:\n$e${_stackTraceInPage(s)}\n</pre>');
         content.add('<hr>\n');
       }
 
@@ -821,7 +827,7 @@ class APIDBModule extends APIModule {
             '<br><h3 style="text-align: left;">Error storing `$entityType`:</h3>\n',
           );
           content.add('<pre>EntityRepository: $entityRepository</pre>\n');
-          content.add('<pre>ERROR:\n$e\n$s\n</pre>');
+          content.add('<pre>ERROR:\n$e${_stackTraceInPage(s)}\n</pre>');
           content.add('<br><hr>\n');
         }
       }
@@ -1086,7 +1092,7 @@ class APIDBModule extends APIModule {
           '<h3 style="text-align: left;">Error storing `$entityType`:</h3>\n',
         );
         content.add('<pre>EntityRepository: $entityRepository</pre>\n');
-        content.add('<pre>ERROR:\n$e\n$s\n</pre>\n');
+        content.add('<pre>ERROR:\n$e${_stackTraceInPage(s)}\n</pre>\n');
       }
     } else {
       try {
@@ -1104,7 +1110,7 @@ class APIDBModule extends APIModule {
           '<h3 style="text-align: left;">Error storing `$entityType`:</h3>\n',
         );
         content.add('<pre>EntityRepository: $entityRepository</pre>\n');
-        content.add('<pre>ERROR:\n$e\n$s\n</pre>\n');
+        content.add('<pre>ERROR:\n$e${_stackTraceInPage(s)}\n</pre>\n');
       }
 
       var url = apiRequest.requestedUri;
