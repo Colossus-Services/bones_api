@@ -1008,10 +1008,10 @@ abstract class SchemeProvider {
   }
 
   /// Returns `true` if [field] of the entity or table [entityOrTableName] is
-  /// stored encrypted (`EntityField.encrypted()`): it can't be in a query
-  /// condition (each encryption of a value is different). Used by
-  /// `ConditionSQLEncoder.keyFieldToSQL`. Default: `false` (overridden by
-  /// `DBAdapter`).
+  /// stored encrypted (`EntityField.encrypted()`): a query condition on it can
+  /// only test `null` or `''` (each encryption of a value is different). Used
+  /// by `ConditionSQLEncoder.keyFieldToSQL` and `keyFieldReferenceToSQL`.
+  /// Default: `false` (overridden by `DBAdapter`).
   bool isEncryptedField(String entityOrTableName, String field) => false;
 
   /// Returns the [type] for the [field] at [tableName] or by [entityName].

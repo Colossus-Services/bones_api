@@ -572,7 +572,7 @@ void main() {
     );
   });
 
-  test('not queryable through a reference (`card.secret`)', () async {
+  test('through a reference (`card.secret`): only by null or empty', () async {
     EntityFieldCipher.global = _cipher();
 
     var p = _WalletProvider();
@@ -580,6 +580,20 @@ void main() {
 
     var card = _Card(holder: 'Joe', secret: 's1');
     await p.walletRepository.store(_Wallet(name: 'w1', card: card));
+
+    var card2 = _Card(holder: 'Ann');
+    await p.walletRepository.store(_Wallet(name: 'w2', card: card2));
+
+    Future<List<String>> walletsBy(String query, [List? parameters]) async =>
+        (await p.walletRepository.selectByQuery(
+          query,
+          parameters: parameters,
+        )).map((w) => w.name).toList()..sort();
+
+    expect(await walletsBy('card.secret == null'), equals(['w2']));
+    expect(await walletsBy('card.secret == ?', [null]), equals(['w2']));
+    expect(await walletsBy('card.secret != null'), equals(['w1']));
+    expect(await walletsBy('card.secret =~ [null, ""]'), equals(['w2']));
 
     // A plain field through the reference: OK.
     expect(
@@ -753,8 +767,9 @@ void main() {
         );
       });
 
+      // `DBObjectMemoryAdapter` has no query by field (only by ID).
       if (e.key != 'DBObjectMemoryAdapter') {
-        test('not queryable', () async {
+        test('queryable only by null or empty', () async {
           EntityFieldCipher.global = _cipher();
 
           var p = _Provider(e.value);
@@ -762,6 +777,8 @@ void main() {
           var repo = p.cardRepository;
 
           await repo.store(_Card(id: 1, holder: 'Joe', secret: 's1'));
+          await repo.store(_Card(id: 2, holder: 'Ann'));
+          await repo.store(_Card(id: 3, holder: 'Bob', secret: ''));
 
           expect(
             (await repo.selectByQuery(
@@ -771,16 +788,62 @@ void main() {
             equals(['s1']),
           );
 
-          await expectLater(
-            () async =>
-                await repo.selectByQuery('secret == ?', parameters: ['s1']),
-            throwsA(
-              isA<ConditionEncodingError>().having(
-                (e) => e.toString(),
-                'message',
-                allOf(contains('encrypted field'), isNot(contains('s1'))),
-              ),
+          Future<List<int?>> idsBy(String query, [Object? parameters]) async =>
+              (await repo.selectByQuery(
+                query,
+                parameters: parameters,
+              )).map((c) => c.id).toList()..sort();
+
+          expect(await idsBy('secret == null'), equals([2]));
+          expect(await idsBy('secret == ?', [null]), equals([2]));
+          expect(await idsBy('secret == ""'), equals([3]));
+          expect(await idsBy('secret == ?', ['']), equals([3]));
+          expect(await idsBy('secret != null'), equals([1, 3]));
+          // A negated condition also matches a `NULL` (as for any field):
+          expect(await idsBy('secret != ""'), equals([1, 2]));
+          expect(await idsBy('secret =~ [null, ""]'), equals([2, 3]));
+          expect(
+            await idsBy('secret =~ ?', [
+              [null, ''],
+            ]),
+            equals([2, 3]),
+          );
+          expect(await idsBy('secret !~ [null, ""]'), equals([1]));
+
+          Matcher throwsEncryptedFieldError(String secret) => throwsA(
+            isA<ConditionEncodingError>().having(
+              (e) => e.toString(),
+              'message',
+              allOf(contains('encrypted field'), isNot(contains(secret))),
             ),
+          );
+
+          await expectLater(
+            () async => await idsBy('secret == ?', ['s1']),
+            throwsEncryptedFieldError('s1'),
+          );
+          await expectLater(
+            () async => await idsBy('secret == "s1"'),
+            throwsEncryptedFieldError('s1'),
+          );
+          await expectLater(
+            () async => await idsBy('secret != ?', ['s1']),
+            throwsEncryptedFieldError('s1'),
+          );
+          await expectLater(
+            () async => await idsBy('secret =~ [null, "s1"]'),
+            throwsEncryptedFieldError('s1'),
+          );
+          await expectLater(
+            () async => await idsBy('secret =~ ?', [
+              ['', 's1'],
+            ]),
+            throwsEncryptedFieldError('s1'),
+          );
+          // Only an equality, even with an empty value:
+          await expectLater(
+            () async => await idsBy('secret > ""'),
+            throwsEncryptedFieldError('s1'),
           );
         });
       }

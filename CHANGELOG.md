@@ -14,9 +14,12 @@ encrypted with AES-256-GCM.
   - Without a cipher, storing it fails (`EntityFieldCipherException`), unless
     `EntityFieldCipher.allowPlainStorage` (set by `APIRoot` only in
     development).
-  - It can't be `unique`, `indexed` or in a query condition, also through a
-    reference (`card.secret`): each encryption of a value is different (a
-    random nonce). A condition on it throws a `ConditionEncodingError`.
+  - It can't be `unique` or `indexed`: each encryption of a value is
+    different (a random nonce).
+  - A query condition on it, also through a reference (`card.secret`), can
+    only test `null` or `''` (never encrypted, stored as is), with `==`,
+    `!=`, `=~` or `!~` (e.g. `secret != null`). Any other condition throws a
+    `ConditionEncodingError` (without the condition's value).
   - An invalid value (e.g. over its `maximum`) is masked in its
     `EntityFieldInvalid` (`EntityField.encryptedValueMask`): its message is
     logged.
