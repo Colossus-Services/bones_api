@@ -5,6 +5,7 @@ import 'package:reflection_factory/reflection_factory.dart';
 import 'package:statistics/statistics.dart';
 
 import 'bones_api_condition.dart';
+import 'bones_api_condition_encoder.dart';
 import 'bones_api_entity.dart';
 import 'bones_api_entity_annotation.dart';
 import 'bones_api_entity_db.dart';
@@ -492,6 +493,12 @@ class DBRelationalEntityRepository<O extends Object>
         orderDirection: orderDirection,
       );
     } catch (e, s) {
+      if (e is EncryptedFieldConditionError) {
+        // The condition (and its parameters) may have a secret: not logged.
+        _log.severe('selectIDsBy> @ $name', e, s);
+        rethrow;
+      }
+
       var message =
           'selectIDsBy> '
           'matcher: $matcher ; '
@@ -548,6 +555,12 @@ class DBRelationalEntityRepository<O extends Object>
         },
       );
     } catch (e, s) {
+      if (e is EncryptedFieldConditionError) {
+        // The condition (and its parameters) may have a secret: not logged.
+        _log.severe('select> @ $name', e, s);
+        rethrow;
+      }
+
       var message =
           'select> '
           'matcher: $matcher ; '
@@ -671,7 +684,8 @@ class DBRelationalEntityRepository<O extends Object>
   ) {
     void onError(Object e, StackTrace s) {
       _log.severe(
-        '$opName> o: $o ; transaction: ${op.transaction} ; op: $op',
+        '$opName> o: ${entityHandler.describeEntity(o)} ; '
+        'transaction: ${op.transaction} ; op: $op',
         e,
         s,
       );
@@ -874,10 +888,10 @@ class DBRelationalEntityRepository<O extends Object>
     } catch (e, s) {
       var message =
           'setRelationship[$valuesTableName]> '
-          'o: $o ; '
+          'o: ${EntityHandler.describeEntityOf(o, entityHandler: entityHandler)} ; '
           'field: $field ; '
           'fieldType: $fieldType ; '
-          'values: $values ; '
+          'values: ${EntityHandler.describeEntityOf(values)} ; '
           'op: $op';
       _log.severe(message, e, s);
       rethrow;
@@ -930,7 +944,7 @@ class DBRelationalEntityRepository<O extends Object>
     } catch (e, s) {
       var message =
           'selectRelationship[valuesTableName]> '
-          'o: $o ; '
+          'o: ${EntityHandler.describeEntityOf(o, entityHandler: entityHandler)} ; '
           'oId: $oId ; '
           'field: $field ; '
           'fieldType: $fieldType ; '
@@ -1138,7 +1152,7 @@ class DBRelationalEntityRepository<O extends Object>
     } catch (e, s) {
       var message =
           'selectRelationships> '
-          'os: $os ; '
+          'os: ${EntityHandler.describeEntityOf(os, entityHandler: entityHandler)} ; '
           'oIds: $oIds ; '
           'field: $field ; '
           'fieldType: $fieldType ; '

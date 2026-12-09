@@ -3,10 +3,12 @@
 library;
 
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:bones_api/bones_api.dart';
 import 'package:bones_api/bones_api_db_sqlite.dart';
+import 'package:logging/logging.dart' as logging;
 import 'package:test/test.dart';
 
 /// `EntityField.encrypted()` (encrypted by `DBRepositoryAdapter`, decrypted
@@ -63,6 +65,10 @@ class _Card extends Entity {
     'holder': holder,
     'secret': secret,
   };
+
+  /// Its JSON, as often done: with the plain [secret] (never to be logged).
+  @override
+  String toString() => 'Card${toJson()}';
 }
 
 /// A provider with the `card` repository of [adapter].
@@ -105,6 +111,25 @@ class _Root extends APIRoot {
 
   @override
   Set<APIModule> loadModules() => {};
+}
+
+/// An [APIRoot] with an [APIDBModule] (its `dump`) over [provider] (the
+/// `card` repository).
+class _DumpRoot extends APIRoot {
+  final _Provider provider = _Provider(
+    (p) => DBSQLMemoryAdapter(parentRepositoryProvider: p),
+  );
+
+  _DumpRoot(String name, Map<String, dynamic> apiConfig)
+    : super(name, '1.0', apiConfig: apiConfig);
+
+  @override
+  FutureOr<List<EntityRepositoryProvider>> loadEntityRepositoryProviders() => [
+    provider,
+  ];
+
+  @override
+  Set<APIModule> loadModules() => {APIDBModule(this, onlyOnDevelopment: false)};
 }
 
 /// An entity referencing a [_Card] (its encrypted field reached by a
@@ -276,6 +301,23 @@ Future<bool> _initializeRoot(APIRoot root) async {
   } catch (_) {
     return false;
   }
+}
+
+/// The log records (their messages and errors) while running [f]: to check
+/// that no secret is logged.
+Future<String> _capturedLogs(Future<void> Function() f) async {
+  var logs = StringBuffer();
+  var subscription = logging.Logger.root.onRecord.listen((r) {
+    logs
+      ..writeln(r.message)
+      ..writeln(r.error ?? '');
+  });
+  try {
+    await f();
+  } finally {
+    await subscription.cancel();
+  }
+  return '$logs';
 }
 
 Uint8List _key(int seed) => Uint8List.fromList(List.generate(32, (i) => seed));
@@ -559,6 +601,118 @@ void main() {
       expect(EntityFieldCipher.allowPlainStorage, isTrue);
     });
 
+    test('`APIDBModule.dump`: encrypted fields kept encrypted', () async {
+      EntityFieldCipher.global = null;
+
+      var root = _DumpRoot('enc-dump', {
+        'entity_field_encryption': {
+          'current': 'k1',
+          'keys': {'k1': base64.encode(_key(1))},
+        },
+      });
+      expect(await _initializeRoot(root), isTrue);
+
+      var repo = root.provider.cardRepository;
+      await repo.store(_Card(id: 1, holder: 'Joe', secret: 'TOPSECRET'));
+      await repo.store(_Card(id: 2, holder: 'Ann'));
+
+      var module = root.getModule('db') as APIDBModule;
+
+      Future<List<Map>> dumpCards() async {
+        var response = await module.dump(false);
+        var dump = response.payload as Map;
+        return (dump['card'] as List).cast<Map>()
+          ..sort((a, b) => (a['id'] as int).compareTo(b['id'] as int));
+      }
+
+      var cards = await dumpCards();
+      expect(cards.map((c) => c['holder']), equals(['Joe', 'Ann']));
+      expect(cards[1]['secret'], isNull);
+
+      var secret = cards[0]['secret'] as String;
+      expect(secret, startsWith('enc:v1:k1:'));
+      expect(
+        EntityFieldCipher.global!.decrypt(secret, aad: 'card.secret'),
+        equals('TOPSECRET'),
+      );
+
+      // Without a cipher the encrypted values can't be loaded: no dump.
+      var cipher = EntityFieldCipher.global;
+      EntityFieldCipher.global = null;
+      await expectLater(dumpCards, _throwsCipherError);
+
+      // (Its encrypted value deleted with the cipher: it's loaded.)
+      EntityFieldCipher.global = cipher;
+      await repo.deleteByQuery('id == ?', parameters: [1]);
+
+      // Development, no cipher, a value stored plain: removed (not in clear).
+      EntityFieldCipher.global = null;
+      EntityFieldCipher.allowPlainStorage = true;
+      await repo.store(_Card(id: 3, holder: 'Bob', secret: 'PLAINSECRET'));
+      var cards2 = await dumpCards();
+      expect(cards2.map((c) => c['secret']), equals([null, null]));
+      expect('$cards2', isNot(contains('PLAINSECRET')));
+    });
+
+    test('a copy in another `Isolate` (a worker): its cipher set', () async {
+      EntityFieldCipher.global = null;
+
+      var root = _Root('enc-isolate-copy', {
+        'entity_field_encryption': {
+          'current': 'k1',
+          'keys': {'k1': base64.encode(_key(1))},
+        },
+      });
+      // Not initialized: an initialized root with repositories isn't
+      // sendable (its initialization result holds them).
+      addTearDown(root.close);
+
+      var encrypted = EntityFieldCipher.global!.encrypt('s1', aad: 'card.s');
+
+      root.prepareForIsolateCopy();
+      try {
+        // As an `APIServerWorker`: a copy, initialized before any request.
+        var copyResult = await Isolate.run(() {
+          var before = EntityFieldCipher.global;
+          root.initializeIsolateCopy();
+          var decrypted = EntityFieldCipher.global?.decrypt(
+            encrypted,
+            aad: 'card.s',
+          );
+          return '$before|$decrypted';
+        });
+        expect(copyResult, equals('null|s1'));
+      } finally {
+        root.finishIsolateCopy();
+      }
+    });
+
+    test(
+      'a copy in another `Isolate`, in development: plain storage',
+      () async {
+        EntityFieldCipher.global = null;
+        EntityFieldCipher.allowPlainStorage = false;
+
+        var root = _Root('enc-isolate-copy-dev', {'development': true});
+        addTearDown(root.close);
+        // Set by the constructor, in this `Isolate`:
+        expect(EntityFieldCipher.allowPlainStorage, isTrue);
+
+        root.prepareForIsolateCopy();
+        try {
+          var copyResult = await Isolate.run(() {
+            var before = EntityFieldCipher.allowPlainStorage;
+            root.initializeIsolateCopy();
+            return '$before|${EntityFieldCipher.global}|'
+                '${EntityFieldCipher.allowPlainStorage}';
+          });
+          expect(copyResult, equals('false|null|true'));
+        } finally {
+          root.finishIsolateCopy();
+        }
+      },
+    );
+
     test(
       'no key, no encrypted fields, an entity not seen yet: started',
       () async {
@@ -767,8 +921,86 @@ void main() {
         );
       });
 
+      test('a store error: the plain value not logged', () async {
+        var p = _Provider(e.value);
+        await p.adapter.ensureInitialized();
+        var repo = p.cardRepository;
+
+        // No cipher, not in development: the store fails.
+        EntityFieldCipher.global = null;
+        EntityFieldCipher.allowPlainStorage = false;
+
+        Object? error;
+        var logs = await _capturedLogs(() async {
+          try {
+            await repo.store(_Card(id: 5, holder: 'Joe', secret: 'TOPSECRET'));
+          } catch (e) {
+            error = e;
+          }
+        });
+
+        expect(error, isNotNull);
+        expect('$error', isNot(contains('TOPSECRET')));
+        // Logged by the SQL repositories (masked: `_Card#5`), never with the
+        // value (the object adapters don't log it):
+        if (e.key != 'DBObjectMemoryAdapter') {
+          expect(logs, contains('_Card#5'));
+        }
+        expect(logs, isNot(contains('TOPSECRET')));
+      });
+
       // `DBObjectMemoryAdapter` has no query by field (only by ID).
       if (e.key != 'DBObjectMemoryAdapter') {
+        test('a rejected query: the condition not logged', () async {
+          EntityFieldCipher.global = _cipher();
+
+          var p = _Provider(e.value);
+          await p.adapter.ensureInitialized();
+          var repo = p.cardRepository;
+
+          await repo.store(_Card(id: 1, holder: 'Joe', secret: 's1'));
+
+          var queries = <Future<Object?> Function()>[
+            () async => await repo.selectByQuery('secret == "TOPSECRET"'),
+            () async => await repo.selectByQuery(
+              'secret == ?',
+              parameters: ['TOPSECRET'],
+            ),
+            () async => await repo.selectByQuery(
+              'holder == "x" || secret == ?',
+              parameters: ['TOPSECRET'],
+            ),
+            () async => await repo.selectIDsByQuery<int>(
+              'secret == ?',
+              parameters: ['TOPSECRET'],
+            ),
+            () async => await repo.countByQuery(
+              'secret == ?',
+              parameters: ['TOPSECRET'],
+            ),
+            () async => await repo.deleteByQuery(
+              'secret == ?',
+              parameters: ['TOPSECRET'],
+            ),
+          ];
+
+          for (var query in queries) {
+            Object? error;
+            var logs = await _capturedLogs(() async {
+              try {
+                await query();
+              } catch (e) {
+                error = e;
+              }
+            });
+            expect(error, isA<EncryptedFieldConditionError>());
+            expect('$error', isNot(contains('TOPSECRET')));
+            expect(logs, isNot(contains('TOPSECRET')));
+          }
+
+          // Nothing deleted:
+          expect((await repo.selectByID(1))?.secret, equals('s1'));
+        });
         test('queryable only by null or empty', () async {
           EntityFieldCipher.global = _cipher();
 

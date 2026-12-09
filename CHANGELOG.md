@@ -18,8 +18,15 @@ encrypted with AES-256-GCM.
     different (a random nonce).
   - A query condition on it, also through a reference (`card.secret`), can
     only test `null` or `''` (never encrypted, stored as is), with `==`,
-    `!=`, `=~` or `!~` (e.g. `secret != null`). Any other condition throws a
-    `ConditionEncodingError` (without the condition's value).
+    `!=`, `=~` or `!~` (e.g. `secret != null`). Any other condition throws an
+    `EncryptedFieldConditionError` (a `ConditionEncodingError`), without the
+    condition's value; the repositories don't log its condition or
+    parameters either.
+  - Logs and errors never show its plain value: an entity with encrypted
+    fields is described as `Type#id` (`EntityHandler.describeEntity`) in the
+    repositories' error logs and in the `TransactionOperation`s' `toString`
+    (in the `DBAdapterException`s), instead of its `toString` (often its
+    JSON).
   - An invalid value (e.g. over its `maximum`) is masked in its
     `EntityFieldInvalid` (`EntityField.encryptedValueMask`): its message is
     logged.
@@ -35,7 +42,9 @@ encrypted with AES-256-GCM.
   - The ciphertext is bound to its table and field, not to its row: someone
     with write access to the database can swap two rows' values.
 - `APIDBModule.dump`: the encrypted fields are dumped encrypted (as stored),
-  or left out with no cipher: a dump never has them in clear.
+  or left out with no cipher: a dump never has them in clear. Their JSON keys
+  are matched by simplified name (e.g. `security_encoded`), and a repository
+  whose encrypted fields can't be resolved is not dumped.
 - `EntityFieldCipher`: the cipher of the encrypted fields, registered per
   `Isolate` in `EntityFieldCipher.global`.
   - `EntityFieldCipherAESGCM`: AES-256-GCM. An encrypted value is
@@ -53,6 +62,9 @@ encrypted with AES-256-GCM.
   - A repository whose entity's fields are not known yet (a
     `GenericEntityHandler` with no entity seen) is not checked, and doesn't
     stop the API from starting.
+  - A copy in another `Isolate` (an `APIServer` worker) registers the cipher
+    (and the development plain storage) at `initializeIsolateCopy`, before
+    its first request.
 - `APIConfig.toString`: the `entity_field_encryption` section is masked, so its
   keys aren't printed (e.g. by `APIServer.run` with `verbose`).
 - `DBEntityRepository.encryptPlainFields()`: encrypts the plain values stored

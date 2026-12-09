@@ -699,6 +699,55 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
         .map((e) => e.key),
   );
 
+  /// A description of [o] safe for logs and errors: its `toString`, unless
+  /// its entity has [encryptedFields] (or they can't be known yet): then only
+  /// its type and ID (`Type#id`), since an entity's `toString` (often its
+  /// JSON) may show their plain values. Used by the repositories' error logs
+  /// and by the operations' `toString` (see [describeEntityOf]).
+  String describeEntity(O o) {
+    bool hasEncryptedFields;
+    try {
+      hasEncryptedFields = encryptedFields().isNotEmpty;
+    } on StateError {
+      // The entity's fields are not known yet (no entity seen): masked.
+      hasEncryptedFields = true;
+    }
+    if (!hasEncryptedFields) return '$o';
+
+    Object? id;
+    try {
+      id = getID(o);
+    } catch (_) {
+      // No ID resolvable: only the type.
+    }
+    return '${o.runtimeTypeNameUnsafe}#${id ?? '?'}';
+  }
+
+  /// [describeEntity] of [o] (an entity, or an `Iterable` of them) by its
+  /// [entityHandler] (or, if `null`, the one of [o]'s type in the
+  /// [EntityHandlerProvider.globalProvider]). Without a handler (not an
+  /// entity), its `toString`.
+  static String describeEntityOf(Object? o, {EntityHandler? entityHandler}) {
+    if (o == null) return 'null';
+    if (o is Iterable) {
+      return '[${o.map((e) => describeEntityOf(e, entityHandler: entityHandler)).join(', ')}]';
+    }
+    if (o is String || o is num || o is bool) return '$o';
+
+    // The given handler only for its own type (e.g. not for the values of a
+    // relationship of another type):
+    // (Never throws: used by `toString`s and error logs.)
+    try {
+      var handler = entityHandler != null && entityHandler.type == o.runtimeType
+          ? entityHandler
+          : EntityHandlerProvider.globalProvider.getEntityHandler(obj: o);
+      if (handler == null) return '$o';
+      return handler.describeEntity(o);
+    } catch (_) {
+      return o.runtimeTypeNameUnsafe;
+    }
+  }
+
   Map<String, TypeInfo> fieldsWithType(
     bool Function(String fieldName, TypeInfo fieldType) typeFilter, [
     O? o,
@@ -8220,6 +8269,11 @@ abstract class TransactionOperationWithEntity<O> extends TransactionOperation {
     super.transaction,
     super.parentOperation,
   });
+
+  /// The [entity] in the `toString` of the subclasses: masked if it has
+  /// encrypted fields ([EntityHandler.describeEntityOf]), as these
+  /// operations are logged on errors (and are in the `DBAdapterException`s).
+  String get _entityToString => EntityHandler.describeEntityOf(entity);
 }
 
 abstract class TransactionOperationSaveEntity<O>
@@ -8255,12 +8309,14 @@ class TransactionOperationStore<O> extends TransactionOperationSaveEntity<O> {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () => '${_describe()}{entity: $entity$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{entity: $_entityToString$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationUpdate<O> extends TransactionOperationSaveEntity<O> {
@@ -8283,12 +8339,14 @@ class TransactionOperationUpdate<O> extends TransactionOperationSaveEntity<O> {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () => '${_describe()}{entity: $entity$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{entity: $_entityToString$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationStoreRelationship<O, E>
@@ -8326,7 +8384,7 @@ class TransactionOperationStoreRelationship<O, E>
     processedObjects,
     this,
     () =>
-        '${_describe()}{entity: $entity, other: $others$_commandToString}$durationMsInfo',
+        '${_describe()}{entity: $_entityToString, other: ${EntityHandler.describeEntityOf(others)}$_commandToString}$durationMsInfo',
   )!;
 }
 
@@ -8359,7 +8417,7 @@ class TransactionOperationConstrainRelationship<O, E>
     processedObjects,
     this,
     () =>
-        '${_describe()}{entity: $entity, other: $others$_commandToString}$durationMsInfo',
+        '${_describe()}{entity: ${EntityHandler.describeEntityOf(entity)}, other: ${EntityHandler.describeEntityOf(others)}$_commandToString}$durationMsInfo',
   )!;
 }
 
@@ -8383,12 +8441,14 @@ class TransactionOperationSelectRelationship<O>
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () => '${_describe()}{entity: $entity$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{entity: $_entityToString$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationSelectRelationships<O> extends TransactionOperation {

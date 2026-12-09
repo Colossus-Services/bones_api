@@ -775,7 +775,7 @@ class ConditionSQLEncoder extends ConditionEncoder {
     }
   }
 
-  /// Throws a [ConditionEncodingError] if [c] is on an encrypted field
+  /// Throws an [EncryptedFieldConditionError] if [c] is on an encrypted field
   /// (`EntityField.encrypted()`) of [tableName] and isn't
   /// [_isEncryptedFieldConditionAllowed]. Used by [keyFieldToSQL] and
   /// [keyFieldReferenceToSQL] (the final field of a reference path).
@@ -791,7 +791,7 @@ class ConditionSQLEncoder extends ConditionEncoder {
     if (!schemeProvider.isEncryptedField(tableName, fieldName)) return;
     if (_isEncryptedFieldConditionAllowed(c, context)) return;
 
-    throw ConditionEncodingError(
+    throw EncryptedFieldConditionError(
       "Can't query the encrypted field `$fieldName` "
       "(`EntityField.encrypted()`) of `$tableName`: only by `null` or `''` "
       "(`==`, `!=`, `=~`, `!~`)",

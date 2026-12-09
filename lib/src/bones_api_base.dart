@@ -283,27 +283,38 @@ abstract class APIRoot with Initializable, Closable {
 
   /// Registers the [EntityFieldCipher.global] of the `EntityField.encrypted()`
   /// fields from the [apiConfig] key `entity_field_encryption`
-  /// ([EntityFieldCipherAESGCM.fromConfig]). Called by the constructor, so in
-  /// every `Isolate` with a copy of this root (a static registry).
+  /// ([EntityFieldCipherAESGCM.fromConfig]). Called by [_setupInstance] (the
+  /// constructor), and in another `Isolate` with a copy of this root (e.g. an
+  /// `APIServer` worker) by [initializeIsolateCopy]: the registry is static,
+  /// per `Isolate`, and a copy doesn't run the constructor.
   /// - Without the key, the registered cipher (if any) is kept: checked by
-  ///   [_checkEntityFieldsEncryption].
+  ///   [_checkEntityFieldsEncryption]. Without any, in development
+  ///   ([APIConfig.development]) [EntityFieldCipher.allowPlainStorage] is set
+  ///   (also in this `Isolate`).
   /// - Throws an [ArgumentError] for an invalid configuration.
   void _setupEntityFieldCipher() {
     var config = apiConfig.get(EntityFieldCipherAESGCM.configKey);
-    if (config == null) return;
 
-    if (config is! Map) {
-      throw ArgumentError(
-        'Invalid `${EntityFieldCipherAESGCM.configKey}` config: not a map',
-      );
+    if (config != null) {
+      if (config is! Map) {
+        throw ArgumentError(
+          'Invalid `${EntityFieldCipherAESGCM.configKey}` config: not a map',
+        );
+      }
+
+      EntityFieldCipher.global = EntityFieldCipherAESGCM.fromConfig(config);
     }
 
-    EntityFieldCipher.global = EntityFieldCipherAESGCM.fromConfig(config);
+    if (EntityFieldCipher.global == null && apiConfig.development) {
+      EntityFieldCipher.allowPlainStorage = true;
+    }
   }
 
   /// The [EntityRepositoryProvider]s loaded by [initializeDependencies]
   /// ([loadEntityRepositoryProviders]): their repositories are checked by
-  /// [_checkEntityFieldsEncryption] at [initialize].
+  /// [_checkEntityFieldsEncryption] at [initialize], which then clears it:
+  /// a repository isn't sendable, and this root is copied to the
+  /// `APIServer` workers' `Isolate`s ([prepareForIsolateCopy]).
   List<EntityRepositoryProvider>? _entityRepositoryProvidersResolved;
 
   /// Checks that the `EntityField.encrypted()` fields of the repositories of
@@ -318,6 +329,10 @@ abstract class APIRoot with Initializable, Closable {
   /// skipped. Storing its encrypted fields still fails without a cipher
   /// (outside development), see `DBEntityFieldsEncryption.encryptFields`.
   void _checkEntityFieldsEncryption() {
+    // Only needed here (and not sendable): see the field.
+    var providers = _entityRepositoryProvidersResolved;
+    _entityRepositoryProvidersResolved = null;
+
     if (EntityFieldCipher.global != null) return;
 
     // In development without a key: stored plain (with warnings), for every
@@ -326,7 +341,6 @@ abstract class APIRoot with Initializable, Closable {
       EntityFieldCipher.allowPlainStorage = true;
     }
 
-    var providers = _entityRepositoryProvidersResolved;
     if (providers == null || providers.isEmpty) return;
 
     var traversed = <EntityRepositoryProvider>{};
@@ -955,6 +969,11 @@ abstract class APIRoot with Initializable, Closable {
         _currentAPIRequestWhileCopied[this] == null) {
       _currentAPIRequest = ZoneField(Zone.current);
     }
+
+    // The static (per `Isolate`) `EntityFieldCipher` registry: set here, not
+    // only at the first `call` (`_setupInstance` is idempotent).
+    _setupInstance();
+
     _initializeInternals();
   }
 

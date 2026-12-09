@@ -1326,6 +1326,10 @@ class APIDBModule extends APIModule {
   /// Stored again (e.g. as samples), an encrypted value is kept as is
   /// (`DBEntityFieldsEncryption.encryptFields`). Without a cipher they are
   /// removed (`null`), with a warning.
+  ///
+  /// A JSON key is matched to its field by [EntityAccessor.simplifiedName]
+  /// (e.g. `security_encoded` for `securityEncoded`): an entity's `toJson`
+  /// may not use the field's name.
   List<Map<String, dynamic>> _encryptDumpFields(
     EntityRepository? repository,
     List<Map<String, dynamic>> entities,
@@ -1336,11 +1340,20 @@ class APIDBModule extends APIModule {
     try {
       encryptedFields = repository.entityHandler.encryptedFields();
     } on StateError {
-      // No entity seen yet (`GenericEntityHandler`): but [entities] is not
-      // empty, so it was (`selectAll`).
-      encryptedFields = const {};
+      // Its fields are not known (a `GenericEntityHandler` with no entity
+      // seen): unexpected with [entities] loaded. Not dumped, rather than
+      // dumping a secret in clear.
+      throw StateError(
+        "Can't dump `${repository.name}`: its encrypted fields "
+        "(`EntityField.encrypted()`) can't be resolved",
+      );
     }
     if (encryptedFields.isEmpty) return entities;
+
+    // Simplified name -> encrypted field:
+    var encryptedFieldsBySimplifiedName = {
+      for (var f in encryptedFields) EntityAccessor.simplifiedName(f): f,
+    };
 
     var tableName = repository is DBEntityRepository
         ? repository.tableName
@@ -1355,11 +1368,16 @@ class APIDBModule extends APIModule {
     }
 
     for (var e in entities) {
-      for (var f in encryptedFields) {
-        var value = e[f];
+      for (var key in e.keys.toList()) {
+        var f =
+            encryptedFieldsBySimplifiedName[EntityAccessor.simplifiedName(key)];
+        if (f == null) continue;
+
+        var value = e[key];
         if (value is! String || value.isEmpty) continue;
 
-        e[f] = cipher?.encrypt(
+        // The AAD of the field (as when stored), whatever its JSON key:
+        e[key] = cipher?.encrypt(
           value,
           aad: EntityFieldCipher.fieldAAD(tableName, f),
         );

@@ -1773,6 +1773,12 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         namedParameters: namedParameters,
       );
     } catch (e, s) {
+      if (e is EncryptedFieldConditionError) {
+        // The condition (and its parameters) may have a secret: not logged.
+        _log.severe('count> @ $name', e, s);
+        rethrow;
+      }
+
       var message =
           'count> '
           'matcher: $matcher ; '
@@ -2731,7 +2737,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     } catch (e, s) {
       var message =
           'store> '
-          'o: $o ; '
+          'o: ${entityHandler.describeEntity(o)} ; '
           'transaction: $transaction ; '
           'op: $op';
       _log.severe(message, e, s);
@@ -3002,6 +3008,12 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         },
       );
     } catch (e, s) {
+      if (e is EncryptedFieldConditionError) {
+        // The condition (and its parameters) may have a secret: not logged.
+        _log.severe('delete> @ $name', e, s);
+        rethrow;
+      }
+
       var message =
           'delete> '
           'matcher: $matcher ; '

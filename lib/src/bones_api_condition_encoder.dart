@@ -2105,3 +2105,12 @@ class ConditionEncodingError extends Error {
   @override
   String toString() => "Encoding error: $message";
 }
+
+/// A [ConditionEncodingError] of a condition on an encrypted field
+/// (`EntityField.encrypted()`) that isn't allowed (only by `null` or `''`).
+///
+/// Its message never has the condition (it may have a secret value), and
+/// the repositories don't log the condition or its parameters for it.
+class EncryptedFieldConditionError extends ConditionEncodingError {
+  EncryptedFieldConditionError(super.message);
+}
