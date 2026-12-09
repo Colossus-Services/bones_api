@@ -96,6 +96,10 @@ class _Wallet extends Entity {
 
   @override
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'card': card?.id};
+
+  /// With its [card] (as often done): its plain secret (never to be logged).
+  @override
+  String toString() => 'Wallet{id: $id, name: $name, card: $card}';
 }
 
 /// A provider with the `card` and `wallet` repositories (SQL memory).
@@ -594,8 +598,8 @@ void main() {
 
         var root = _Root('enc-isolate-copy-dev', {'development': true});
         addTearDown(root.close);
-        // Set by the constructor, in this `Isolate`:
-        expect(EntityFieldCipher.allowPlainStorage, isTrue);
+        // Not set by the constructor (only at `initialize`):
+        expect(EntityFieldCipher.allowPlainStorage, isFalse);
 
         root.prepareForIsolateCopy();
         try {
@@ -623,6 +627,55 @@ void main() {
         expect(await _initializeRoot(root), isTrue);
       },
     );
+  });
+
+  test('an entity referencing encrypted fields: masked in logs', () async {
+    var p = _WalletProvider();
+    await p.adapter.ensureInitialized();
+
+    var wallet = _Wallet(
+      id: 7,
+      name: 'w1',
+      card: EncryptedCard(id: 1, holder: 'Joe', secret: 'TOPSECRET'),
+    );
+    expect('$wallet', contains('TOPSECRET'));
+
+    // No encrypted field of its own, but its `card`'s:
+    var walletHandler = p.walletRepository.entityHandler;
+    expect(walletHandler.encryptedFields(), isEmpty);
+    expect(walletHandler.hasEncryptedFieldsDeep(), isTrue);
+    expect(walletHandler.describeEntity(wallet), equals('_Wallet#7'));
+    expect(EntityHandler.describeEntityOf([wallet]), equals('[_Wallet#7]'));
+
+    // A sub-entity's `EntityFieldInvalid`: its value masked in its message.
+    var invalid = EntityFieldInvalid('entity(_Wallet) field(card)', wallet);
+    expect(invalid.message, isNot(contains('TOPSECRET')));
+    expect('$invalid', isNot(contains('TOPSECRET')));
+
+    // An entity with no (referenced) encrypted field: its `toString`.
+    var noteHandler = GenericEntityHandler<_Note>(
+      instantiatorDefault: _Note.new,
+      sampleEntity: _Note(),
+    );
+    var note = _Note(id: 3, text: 'hello');
+    expect(noteHandler.hasEncryptedFieldsDeep(), isFalse);
+    expect(noteHandler.describeEntity(note), equals('$note'));
+
+    // A store error (no cipher): the wallet (with its card) not logged.
+    EntityFieldCipher.global = null;
+    EntityFieldCipher.allowPlainStorage = false;
+
+    Object? error;
+    var logs = await capturedLogs(() async {
+      try {
+        await p.walletRepository.store(wallet);
+      } catch (e) {
+        error = e;
+      }
+    });
+    expect(error, isNotNull);
+    expect('$error', isNot(contains('TOPSECRET')));
+    expect(logs, isNot(contains('TOPSECRET')));
   });
 
   test('through a reference (`card.secret`): only by null or empty', () async {

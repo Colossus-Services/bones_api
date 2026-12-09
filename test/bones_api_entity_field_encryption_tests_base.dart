@@ -122,10 +122,15 @@ final throwsEntityFieldCipherError = throwsA(
   ),
 );
 
-/// The log records (their messages and errors) while running [f]: to check
-/// that no secret is logged.
+/// The log records (their messages and errors), of every level, while
+/// running [f]: to check that no secret is logged.
 Future<String> capturedLogs(Future<void> Function() f) async {
   var logs = StringBuffer();
+
+  // Every level (e.g. the transactions' `INFO` logs, with their results):
+  var rootLevel = logging.Logger.root.level;
+  logging.Logger.root.level = logging.Level.ALL;
+
   var subscription = logging.Logger.root.onRecord.listen((r) {
     logs
       ..writeln(r.message)
@@ -135,6 +140,7 @@ Future<String> capturedLogs(Future<void> Function() f) async {
     await f();
   } finally {
     await subscription.cancel();
+    logging.Logger.root.level = rootLevel;
   }
   return '$logs';
 }
@@ -355,12 +361,72 @@ void runEncryptedFieldAdapterTests(
       expect(logs, isNot(contains('TOPSECRET')));
     });
 
+    test('loaded (decrypted): the plain value not logged', () async {
+      EntityFieldCipher.global = encryptionTestCipher();
+
+      var p = await openProvider();
+      var repo = p.cardRepository;
+
+      var logs = await capturedLogs(() async {
+        await repo.store(
+          EncryptedCard(id: 1, holder: 'Joe', secret: 'TOPSECRET'),
+        );
+
+        // The transactions' logs (`Committed> ... result: ...`):
+        expect((await repo.selectByID(1))!.secret, equals('TOPSECRET'));
+        expect((await repo.selectAll()).single.secret, equals('TOPSECRET'));
+        expect(
+          (await Transaction.executeBlock(
+            (t) => repo.selectByID(1, transaction: t),
+          ))!.secret,
+          equals('TOPSECRET'),
+        );
+      });
+
+      // Logged (with the results masked), never with the value:
+      expect(logs, contains('Committed>'));
+      expect(logs, isNot(contains('TOPSECRET')));
+    });
+
+    test('a rejected query in a transaction: not logged', () async {
+      EntityFieldCipher.global = encryptionTestCipher();
+
+      var p = await openProvider();
+      if (p.adapter is! DBSQLAdapter) {
+        markTestSkipped('No query by field in ${p.adapter.runtimeType}');
+        return;
+      }
+      var repo = p.cardRepository;
+
+      await repo.store(EncryptedCard(id: 1, holder: 'Joe', secret: 's1'));
+
+      Object? error;
+      var logs = await capturedLogs(() async {
+        try {
+          await Transaction.executeBlock(
+            (t) => repo.selectByQuery('secret == "TOPSECRET"', transaction: t),
+          );
+        } catch (e) {
+          error = e;
+        }
+      });
+
+      // (Wrapped by a `TransactionAbortedError`.)
+      expect('$error', contains('encrypted field'));
+      expect('$error', isNot(contains('TOPSECRET')));
+      // Also not in the transaction's logs of its operations:
+      expect(logs, isNot(contains('TOPSECRET')));
+    });
+
     test('a rejected query: the condition not logged', () async {
       EntityFieldCipher.global = encryptionTestCipher();
 
       var p = await openProvider();
-      // An object adapter has no query by field (only by ID).
-      if (p.adapter is! DBSQLAdapter) return;
+      // An object adapter has no query by field (only by ID): skipped.
+      if (p.adapter is! DBSQLAdapter) {
+        markTestSkipped('No query by field in ${p.adapter.runtimeType}');
+        return;
+      }
       var repo = p.cardRepository;
 
       await repo.store(EncryptedCard(id: 1, holder: 'Joe', secret: 's1'));
@@ -405,8 +471,11 @@ void runEncryptedFieldAdapterTests(
       EntityFieldCipher.global = encryptionTestCipher();
 
       var p = await openProvider();
-      // An object adapter has no query by field (only by ID).
-      if (p.adapter is! DBSQLAdapter) return;
+      // An object adapter has no query by field (only by ID): skipped.
+      if (p.adapter is! DBSQLAdapter) {
+        markTestSkipped('No query by field in ${p.adapter.runtimeType}');
+        return;
+      }
       var repo = p.cardRepository;
 
       await repo.store(EncryptedCard(id: 1, holder: 'Joe', secret: 's1'));

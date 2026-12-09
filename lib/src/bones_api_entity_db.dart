@@ -1774,7 +1774,9 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
       );
     } catch (e, s) {
       if (e is EncryptedFieldConditionError) {
-        // The condition (and its parameters) may have a secret: not logged.
+        // The condition (and its parameters) may have a secret: not logged
+        // (nor in the operation, logged by its transaction).
+        op.redactMatcher = true;
         _log.severe('count> @ $name', e, s);
         rethrow;
       }
@@ -3009,7 +3011,9 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
       );
     } catch (e, s) {
       if (e is EncryptedFieldConditionError) {
-        // The condition (and its parameters) may have a secret: not logged.
+        // The condition (and its parameters) may have a secret: not logged
+        // (nor in the operation, logged by its transaction).
+        op.redactMatcher = true;
         _log.severe('delete> @ $name', e, s);
         rethrow;
       }

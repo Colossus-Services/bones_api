@@ -494,7 +494,9 @@ class DBRelationalEntityRepository<O extends Object>
       );
     } catch (e, s) {
       if (e is EncryptedFieldConditionError) {
-        // The condition (and its parameters) may have a secret: not logged.
+        // The condition (and its parameters) may have a secret: not logged
+        // (nor in the operation, logged by its transaction).
+        op.redactMatcher = true;
         _log.severe('selectIDsBy> @ $name', e, s);
         rethrow;
       }
@@ -556,7 +558,9 @@ class DBRelationalEntityRepository<O extends Object>
       );
     } catch (e, s) {
       if (e is EncryptedFieldConditionError) {
-        // The condition (and its parameters) may have a secret: not logged.
+        // The condition (and its parameters) may have a secret: not logged
+        // (nor in the operation, logged by its transaction).
+        op.redactMatcher = true;
         _log.severe('select> @ $name', e, s);
         rethrow;
       }

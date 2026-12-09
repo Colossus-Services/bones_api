@@ -288,23 +288,28 @@ abstract class APIRoot with Initializable, Closable {
   /// `APIServer` worker) by [initializeIsolateCopy]: the registry is static,
   /// per `Isolate`, and a copy doesn't run the constructor.
   /// - Without the key, the registered cipher (if any) is kept: checked by
-  ///   [_checkEntityFieldsEncryption]. Without any, in development
-  ///   ([APIConfig.development]) [EntityFieldCipher.allowPlainStorage] is set
-  ///   (also in this `Isolate`).
+  ///   [_checkEntityFieldsEncryption].
   /// - Throws an [ArgumentError] for an invalid configuration.
   void _setupEntityFieldCipher() {
     var config = apiConfig.get(EntityFieldCipherAESGCM.configKey);
+    if (config == null) return;
 
-    if (config != null) {
-      if (config is! Map) {
-        throw ArgumentError(
-          'Invalid `${EntityFieldCipherAESGCM.configKey}` config: not a map',
-        );
-      }
-
-      EntityFieldCipher.global = EntityFieldCipherAESGCM.fromConfig(config);
+    if (config is! Map) {
+      throw ArgumentError(
+        'Invalid `${EntityFieldCipherAESGCM.configKey}` config: not a map',
+      );
     }
 
+    EntityFieldCipher.global = EntityFieldCipherAESGCM.fromConfig(config);
+  }
+
+  /// In development ([APIConfig.development]) without a cipher: sets
+  /// [EntityFieldCipher.allowPlainStorage] (the encrypted fields stored plain,
+  /// with warnings), for every repository. Called by
+  /// [_checkEntityFieldsEncryption] (at [initialize]) and, in another
+  /// `Isolate` with a copy of this root, by [initializeIsolateCopy]: not by
+  /// the constructor (a root only constructed doesn't change it).
+  void _allowPlainStorageInDevelopment() {
     if (EntityFieldCipher.global == null && apiConfig.development) {
       EntityFieldCipher.allowPlainStorage = true;
     }
@@ -337,9 +342,7 @@ abstract class APIRoot with Initializable, Closable {
 
     // In development without a key: stored plain (with warnings), for every
     // repository (also those not checked below).
-    if (apiConfig.development) {
-      EntityFieldCipher.allowPlainStorage = true;
-    }
+    _allowPlainStorageInDevelopment();
 
     if (providers == null || providers.isEmpty) return;
 
@@ -971,8 +974,10 @@ abstract class APIRoot with Initializable, Closable {
     }
 
     // The static (per `Isolate`) `EntityFieldCipher` registry: set here, not
-    // only at the first `call` (`_setupInstance` is idempotent).
+    // only at the first `call` (`_setupInstance` is idempotent). The copy is
+    // of an initialized root: also its development plain storage.
     _setupInstance();
+    _allowPlainStorageInDevelopment();
 
     _initializeInternals();
   }

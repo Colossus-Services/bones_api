@@ -21,12 +21,16 @@ encrypted with AES-256-GCM.
     `!=`, `=~` or `!~` (e.g. `secret != null`). Any other condition throws an
     `EncryptedFieldConditionError` (a `ConditionEncodingError`), without the
     condition's value; the repositories don't log its condition or
-    parameters either.
+    parameters either, nor does its transaction
+    (`TransactionOperation.redactMatcher`).
   - Logs and errors never show its plain value: an entity with encrypted
-    fields is described as `Type#id` (`EntityHandler.describeEntity`) in the
-    repositories' error logs and in the `TransactionOperation`s' `toString`
-    (in the `DBAdapterException`s), instead of its `toString` (often its
-    JSON).
+    fields, or referencing one that has them
+    (`EntityHandler.hasEncryptedFieldsDeep`), is described as `Type#id`
+    (`EntityHandler.describeEntity`) instead of its `toString` (often its
+    JSON): in the transactions' logs of their results (`Committed> ...
+    result:`), the repositories' error logs, the `TransactionOperation`s'
+    `toString` (in the `DBAdapterException`s) and a sub-entity's
+    `EntityFieldInvalid.message`.
   - An invalid value (e.g. over its `maximum`) is masked in its
     `EntityFieldInvalid` (`EntityField.encryptedValueMask`): its message is
     logged.
@@ -62,6 +66,8 @@ encrypted with AES-256-GCM.
   - A repository whose entity's fields are not known yet (a
     `GenericEntityHandler` with no entity seen) is not checked, and doesn't
     stop the API from starting.
+  - The development plain storage is set at `initialize`, not by the
+    constructor.
   - A copy in another `Isolate` (an `APIServer` worker) registers the cipher
     (and the development plain storage) at `initializeIsolateCopy`, before
     its first request.

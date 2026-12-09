@@ -482,7 +482,13 @@ class EntityFieldInvalid extends Error implements RecursiveToString {
   );
 
   String get message {
-    var msg = 'reason: $reason ; value: <${value?.toString().truncate(100)}>';
+    // A sub-entity value (`subEntityErrors`) is described masked if it has
+    // (or references) encrypted fields (`EntityHandler.describeEntity`): its
+    // `toString` may show their plain values.
+    var valueStr = value is String || value is num || value is bool
+        ? '$value'
+        : EntityHandler.describeEntityOf(value);
+    var msg = 'reason: $reason ; value: <${valueStr.truncate(100)}>';
 
     var subEntityErrors = this.subEntityErrors;
     if (subEntityErrors != null && subEntityErrors.isNotEmpty) {
