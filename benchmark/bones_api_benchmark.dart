@@ -126,6 +126,21 @@ Future<void> main(List<String> args) async {
     () => api.call(APIRequest.get('/bench/quiet')),
   );
 
+  // As received by `APIServer` (an `originalRequest`): its query string is
+  // checked for sensitive parameters (1.41.0+). Both routes have their log
+  // off, to isolate that check. `pending` has a parameter of an entity type
+  // with no handler registered: it may turn out sensitive, so it's checked
+  // again as handlers are registered.
+  await runner.runAsync(
+    'APIRoot.call: ping [server request]',
+    () => api.call(_serverRequest('/bench/quiet')),
+  );
+
+  await runner.runAsync(
+    'APIRoot.call: ping [server request, pending entity param]',
+    () => api.call(_serverRequest('/bench/pending')),
+  );
+
   // ---------------------------------------------------------------------
   // Response payload serialization.
   // ---------------------------------------------------------------------
@@ -153,6 +168,44 @@ Future<void> main(List<String> args) async {
   // An initialized `APIRoot` keeps the isolate alive (shared stores, log
   // queue, timers), so a benchmark run would otherwise hang after reporting.
   exit(0);
+}
+
+/// A GET of [path] with a query string, as `APIServer` builds it from an
+/// HTTP request (an [APIRequest.originalRequest]).
+APIRequest _serverRequest(String path) => APIRequest(
+  APIRequestMethod.GET,
+  path,
+  parameters: {'page': '1'},
+  requestedUri: Uri.parse('http://localhost$path?page=1'),
+  originalRequest: _originalRequest,
+);
+
+final Object _originalRequest = Object();
+
+/// An entity type that never gets a handler: a parameter of the `pending`
+/// route.
+class BenchPendingEntity extends Entity {
+  int? id;
+
+  @override
+  String get idFieldName => 'id';
+
+  @override
+  List<String> get fieldsNames => const <String>['id'];
+
+  @override
+  V? getField<V>(String key) => key == 'id' ? id as V? : null;
+
+  @override
+  TypeInfo? getFieldType(String key) => key == 'id' ? TypeInfo.tInt : null;
+
+  @override
+  void setField<V>(String key, V? value) {
+    if (key == 'id') id = value as int?;
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id};
 }
 
 Map<String, dynamic> _samplePayload() => {
@@ -198,6 +251,13 @@ class BenchmarkModule extends APIModule {
     routes.get(
       'quiet',
       (request) => APIResponse.ok('pong'),
+      config: const APIRouteConfig(log: false),
+    );
+
+    routes.get(
+      'pending',
+      (request) => APIResponse.ok('pong'),
+      parameters: {'entity': TypeInfo.fromType(BenchPendingEntity)},
       config: const APIRouteConfig(log: false),
     );
   }

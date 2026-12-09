@@ -50,6 +50,27 @@ just observed at the top:
 | `APIRouteHandler.call (direct)` | A route call without the module/root layers |
 | `APIModule.call (direct)` | Adds module resolution and security checks |
 | `APIRoot.call: *` | Full dispatch, including the per-call `Zone` |
+| `APIRoot.call: ping [server request*]` | As `APIServer` builds a request (`originalRequest`): adds the check of its query string for sensitive parameters; `pending entity param` a route parameter of an entity type with no handler |
+
+`db_benchmark.dart` also measures the checks of encrypted fields
+(`EntityField.encrypted()`, 1.40.0+) that every query, store and log line
+takes, for entities without encrypted fields too:
+
+| Benchmark | What it isolates |
+|---|---|
+| `DBAdapter.isEncryptedField (*)` | The check of each field condition the SQL encoder encodes: a table with a repository, and one with none (a miss) |
+| `DBRepositoryAdapter.fieldsEncryption [*]` | The encryption of a repository's entity, with its fields known or not (a `GenericEntityHandler` that has seen no entity) |
+| `EntityHandler.describeEntity [*]` | An entity described for a log line (masked if it has encrypted fields) |
+| `repository.count (empty table) [fields unknown]` | A query of a repository whose handler doesn't know its fields |
+| `repository.selectByID` / `store (update)` `[encrypted field]` | The cost of an encrypted field itself (AES-GCM), vs `[plain]` |
+
+Each pair should cost about the same, except the last (the encryption
+itself). 1.41.2 made them so (Apple M5): `isEncryptedField (no
+repository)` 2.4 us → 0.014 us, `fieldsEncryption [fields unknown]`
+1.2 us → 0.008 us, `pending entity param` 0.84 us → 0.77 us. Their timing
+guards are in `test/bones_api_hot_path_benchmark_test.dart` (tag
+`benchmark`, skipped by default), and `test/bones_api_hot_path_test.dart`
+guards them by counting their work.
 
 Each `APIRoot.call` benchmark builds a fresh `APIRequest`, so subtract the
 matching `APIRequest.get` cost to isolate the dispatch itself.
