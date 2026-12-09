@@ -320,7 +320,10 @@ abstract class APIModule with Initializable {
         e,
         s,
       );
-      var error = 'ERROR: $e\n$s';
+      // Only the message: the stack trace (logged above) is in
+      // `stackTrace`, sent to the client only in development (see
+      // `APIServer`'s `500` response).
+      var error = 'ERROR: $e';
       return APIResponse.error(error: error, stackTrace: s);
     }
   }
