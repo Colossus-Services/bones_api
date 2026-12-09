@@ -18,15 +18,23 @@ secret in the requests' logs (`APIRequest.toString`).
   `token`, `secret`, `password`, `passwd`, `key`, `auth`, `session`,
   `signature` or `credential` (`APIRequest.sensitiveNameParts`; also
   `x-apitoken`, `access_token`), or is in `APIRequest.sensitiveNames`
-  (`cookie`, `set-cookie`; an app can add its own), or a standard masked
-  JSON field (`Json.standardJsonMaskField`).
+  (`cookie`, `set-cookie`, `pin`, `cvv`, `cvc`; an app can add its own), or
+  a standard masked JSON field (`Json.standardJsonMaskField`).
+- `APIRequest.maskHeaders` and `APIRequest.uriToLogString` (a URL with only
+  its query parameters' names): also used by the `APIServer`'s error log
+  and `500` body of a request that fails before its `APIRequest` is built
+  (before, with its raw headers and URL), by `APIResponse.toInfos` (e.g.
+  `Set-Cookie`) and the development response delay log.
+- `APIServer`: an invalid JSON body's log preview has its sensitive members'
+  values masked (e.g. `"password": "<sensitive>"`).
 - `@APISensitive()`: marks a route method's parameter as sensitive (its
   value never logged). The module's reflection must be regenerated.
 - `APIRouteConfig.sensitiveParameters`: the sensitive parameters of a route
   added without reflection.
 - `APIRouteHandler.sensitiveParameters`: the route's sensitive parameters:
   `@APISensitive()`, configured, and a parameter of an entity with
-  encrypted fields (`EntityHandler.hasEncryptedFieldsDeep`).
+  encrypted fields (`EntityHandler.hasEncryptedFieldsDeep`; an entity whose
+  handler isn't registered yet is checked again at each use).
 - A sensitive parameter received in the URL query string of an HTTP request
   logs a warning (once per route and parameter, never with the value): a
   URL is kept in access logs (servers, proxies, load balancers).

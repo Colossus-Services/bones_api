@@ -35,6 +35,13 @@ class SensitiveModule extends APIModule {
       (request) => throw StateError('manual failure'),
       config: APIRouteConfig(sensitiveParameters: {'pin2'}),
     );
+
+    // A parameter of an entity whose handler is registered later.
+    routes.any(
+      'late',
+      (request) => APIResponse.ok('late'),
+      parameters: {'lateCard': TypeInfo.fromType(LateCard)},
+    );
   }
 
   APIResponse<String> register(
@@ -47,6 +54,12 @@ class SensitiveModule extends APIModule {
       APIResponse.ok(name);
 
   APIResponse<String> storeCard(EncryptedCard card) => APIResponse.ok('ok');
+}
+
+/// An entity with an encrypted field (as [EncryptedCard]) whose handler is
+/// registered only by a test (after its route's first use).
+class LateCard extends EncryptedCard {
+  LateCard({super.id, super.holder, super.secret});
 }
 
 void main() {
@@ -81,6 +94,9 @@ void main() {
         'refreshToken',
         'password',
         'pass',
+        'pin',
+        'cvv',
+        'CVC',
         'clientSecret',
         'signature',
       ]) {
@@ -168,6 +184,32 @@ void main() {
       }
     });
 
+    test('maskHeaders and uriToLogString', () {
+      expect(
+        APIRequest.maskHeaders({
+          'Authorization': 'Basic QWxhZGRpbjpvcGVu',
+          'authorization2': 'NOSCHEME',
+          'accept': 'text/html',
+        }),
+        equals({
+          'Authorization': 'Basic <masked>',
+          'authorization2': '<masked>',
+          'accept': 'text/html',
+        }),
+      );
+
+      expect(
+        APIRequest.uriToLogString(
+          Uri.parse('http://h/a/b?page=2&access_token=SECRET&page=3'),
+        ),
+        equals('http://h/a/b?[page, access_token]'),
+      );
+      expect(
+        APIRequest.uriToLogString(Uri.parse('http://h/a/b')),
+        equals('http://h/a/b'),
+      );
+    });
+
     test('a multi-value header: each value masked', () {
       var r = APIRequest(
         APIRequestMethod.GET,
@@ -221,6 +263,25 @@ void main() {
 
       var infoEcho = APIRouteInfo(module.getRouteHandler('echo')!).toJson();
       expect(infoEcho['sensitiveParameters'], equals(['code']));
+    });
+
+    test('an entity handler registered later: checked again', () async {
+      var apiRoot = SensitiveAPIRoot('sensitive-late');
+      addTearDown(apiRoot.close);
+      await apiRoot.ensureInitialized();
+
+      var handler = apiRoot.getModule('sensitive')!.getRouteHandler('late')!;
+
+      // No handler of `LateCard` yet: unknown (not cached as not sensitive).
+      expect(handler.sensitiveParameters, isEmpty);
+
+      GenericEntityHandler<LateCard>(
+        instantiatorDefault: LateCard.new,
+        sampleEntity: LateCard(),
+      );
+
+      expect(handler.sensitiveParameters, equals({'latecard'}));
+      expect(handler.sensitiveParameters, equals({'latecard'}));
     });
 
     Future<String> callRouteLogs(

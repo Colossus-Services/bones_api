@@ -1498,6 +1498,12 @@ abstract class APIRouteHandler<T> {
   /// when the entities' handlers are registered.
   Set<String>? _sensitiveParametersResolved;
 
+  /// The parameters (lowercase) of an entity type with no handler registered
+  /// yet when [sensitiveParameters] was resolved (unknown if it has encrypted
+  /// fields), by entity type: checked again at each use (a lookup each)
+  /// until registered, instead of caching them as not sensitive.
+  Map<String, Type>? _sensitiveParametersPendingCache;
+
   /// The names (lowercase: matched ignoring case, as the parameters are
   /// read) of this route's sensitive parameters:
   /// - [APIRouteConfig.sensitiveParameters] (with the [APISensitive]
@@ -1508,8 +1514,32 @@ abstract class APIRouteHandler<T> {
   ///
   /// Used by [APIRequest.isSensitiveParameter] (its `toString`) and to warn
   /// when one is received in the URL query string.
-  Set<String> get sensitiveParameters =>
-      _sensitiveParametersResolved ??= _resolveSensitiveParameters();
+  Set<String> get sensitiveParameters {
+    var resolved = _sensitiveParametersResolved ??=
+        _resolveSensitiveParameters();
+
+    var pending = _sensitiveParametersPendingCache;
+    if (pending == null || pending.isEmpty) return resolved;
+
+    // Entity parameters whose handler wasn't registered yet: checked again.
+    Set<String>? added;
+    for (var e in pending.entries.toList()) {
+      var encrypted = _entityHasEncryptedFields(e.value);
+      if (encrypted == null) continue;
+
+      pending.remove(e.key);
+      if (encrypted) (added ??= {}).add(e.key);
+    }
+
+    if (added != null) {
+      resolved = _sensitiveParametersResolved = Set<String>.unmodifiable({
+        ...resolved,
+        ...added,
+      });
+    }
+
+    return resolved;
+  }
 
   Set<String> _resolveSensitiveParameters() {
     var names = <String>{
@@ -1519,8 +1549,16 @@ abstract class APIRouteHandler<T> {
     var parameters = this.parameters;
     if (parameters != null) {
       for (var e in parameters.entries) {
-        if (_isEntityWithEncryptedFields(e.value)) {
-          names.add(e.key.toLowerCase());
+        var entityType = e.value.entityType;
+        if (entityType == null) continue;
+
+        var nameLC = e.key.toLowerCase();
+
+        var encrypted = _entityHasEncryptedFields(entityType);
+        if (encrypted == null) {
+          (_sensitiveParametersPendingCache ??= {})[nameLC] = entityType;
+        } else if (encrypted) {
+          names.add(nameLC);
         }
       }
     }
@@ -1528,16 +1566,15 @@ abstract class APIRouteHandler<T> {
     return Set<String>.unmodifiable(names);
   }
 
-  /// If [type] is an entity (or a `List`/reference of one) with encrypted
-  /// fields: its values (e.g. from the payload) are the plain secrets.
-  static bool _isEntityWithEncryptedFields(TypeInfo type) {
-    var entityType = type.entityType;
-    if (entityType == null) return false;
-
+  /// If the entity [entityType] (a parameter's type, or its `List`/reference
+  /// element) has encrypted fields: its values (e.g. from the payload) are
+  /// the plain secrets. `null` if it has no handler registered (yet), e.g.
+  /// not an entity.
+  static bool? _entityHasEncryptedFields(Type entityType) {
     var handler = EntityHandlerProvider.globalProvider.getEntityHandler(
       type: entityType,
     );
-    if (handler == null) return false;
+    if (handler == null) return null;
 
     try {
       return handler.hasEncryptedFieldsDeep();
@@ -3037,14 +3074,21 @@ class APIRequest extends APIMetricSet with APIPayload {
   ];
 
   /// Exact names (lowercase) also sensitive ([isSensitiveName]): the
-  /// credentials headers not matched by [sensitiveNameParts]. An app can add
-  /// its own.
-  static final Set<String> sensitiveNames = <String>{'cookie', 'set-cookie'};
+  /// credentials headers and the short secrets' names not matched by
+  /// [sensitiveNameParts] (too short to match as parts). An app can add its
+  /// own.
+  static final Set<String> sensitiveNames = <String>{
+    'cookie',
+    'set-cookie',
+    'pin',
+    'cvv',
+    'cvc',
+  };
 
   /// If a header or parameter [name] is sensitive (its value never logged):
   /// it contains one of [sensitiveNameParts], is one of [sensitiveNames], or
   /// is a standard masked JSON field (`Json.standardJsonMaskField`, e.g.
-  /// `pass`, `pin`).
+  /// `pass`).
   static bool isSensitiveName(String name) {
     var nameLC = name.trim().toLowerCase();
     if (sensitiveNames.contains(nameLC)) return true;
@@ -3074,13 +3118,26 @@ class APIRequest extends APIMetricSet with APIPayload {
     return '$masked';
   }
 
-  /// The [headers] in [toString], with the sensitive ones ([isSensitiveName])
-  /// masked ([_maskHeaderValue]).
-  String _headersToString() {
-    var masked = headers.map(
-      (k, v) => MapEntry(k, isSensitiveName(k) ? _maskHeaderValue(k, v) : v),
-    );
-    return '$masked';
+  /// The [headers] in [toString], with the sensitive ones masked
+  /// ([maskHeaders]).
+  String _headersToString() => '${maskHeaders(headers)}';
+
+  /// [headers] (of a request or response) for logs: the sensitive ones
+  /// ([isSensitiveName]) masked (`Authorization: Bearer <masked>`,
+  /// `Cookie: <masked: a, b>`, otherwise `<masked>`). Used by [toString],
+  /// `APIResponse.toInfos` and the `APIServer`'s error logs.
+  static Map<String, Object?> maskHeaders(Map<String, Object?> headers) =>
+      headers.map(
+        (k, v) => MapEntry(k, isSensitiveName(k) ? _maskHeaderValue(k, v) : v),
+      );
+
+  /// [uri] for logs: its query string with only its parameters' names (a
+  /// query value may be a secret, e.g. `access_token`), e.g.
+  /// `http://host/path?[a, b]`. Used by the `APIServer`'s logs of a request.
+  static String uriToLogString(Uri uri) {
+    if (!uri.hasQuery) return '$uri';
+    var names = uri.queryParametersAll.keys.toList();
+    return '${uri.replace(query: '')}?$names'.replaceFirst('??', '?');
   }
 
   /// A sensitive header's value masked, keeping what helps debugging
@@ -4258,10 +4315,11 @@ class APIResponse<T> extends APIMetricSet with APIPayload {
         exposeHeaders?.join(', ') ?? APIResponse.exposeHeaders;
   }
 
-  /// Response infos.
+  /// Response infos (its sensitive headers masked, e.g. `Set-Cookie`:
+  /// [APIRequest.maskHeaders]).
   String toInfos() {
     return 'APIResponse{'
-        ' status: $status, headers: $headers'
+        ' status: $status, headers: ${APIRequest.maskHeaders(headers)}'
         '${hasPayload ? ', payloadLength: $payloadLength' : ''}'
         '${payloadMimeType != null ? ', payloadMimeType: $payloadMimeType' : ''}'
         '${error != null ? ', error: $error' : ''}'

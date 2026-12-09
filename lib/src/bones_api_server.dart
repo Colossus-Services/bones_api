@@ -2080,12 +2080,35 @@ class APIServer extends _APIServerBase {
   /// How much of a request body [_logPreview] shows.
   static const _logPreviewLength = 256;
 
+  /// A JSON member (`"name": value`): a string (with escapes) or a scalar.
+  static final RegExp _jsonMemberRegExp = RegExp(
+    r'"((?:[^"\\]|\\.){1,128})"(\s*:\s*)("(?:[^"\\]|\\.)*"|[^,}\]\s]+)',
+  );
+
+  /// [s] (a JSON text that failed to decode: can't be parsed to mask it)
+  /// with the values of its sensitive members ([APIRequest.isSensitiveName],
+  /// e.g. `"password": "..."`) masked as `"<sensitive>"`. Only its start
+  /// (4 x [_logPreviewLength]), as [_logPreview] shows less. A member broken
+  /// by the decoding error (e.g. an unterminated string) isn't matched.
+  static String _maskSensitiveJsonMembers(String s) {
+    var limit = _logPreviewLength * 4;
+    if (s.length > limit) s = s.substring(0, limit);
+
+    return s.replaceAllMapped(_jsonMemberRegExp, (m) {
+      var name = m[1]!;
+      if (!APIRequest.isSensitiveName(name)) return m[0]!;
+      return '"$name"${m[2]}"<sensitive>"';
+    });
+  }
+
   /// The start of a client's request body [s], for a log line: at most
   /// [_logPreviewLength] characters, with `…` when cut (never in the middle
   /// of a surrogate pair). Used by [_resolvePayloadFromString] to log a body
   /// that fails to decode without writing all of it (it may be large, or
-  /// hold secrets).
+  /// hold secrets). Its sensitive JSON members are masked
+  /// ([_maskSensitiveJsonMembers]).
   static String _logPreview(String s) {
+    s = _maskSensitiveJsonMembers(s);
     if (s.length <= _logPreviewLength) return s;
     var end = _logPreviewLength;
     // A high surrogate at the cut: keep its pair out of the preview too.
@@ -3832,6 +3855,10 @@ final class APIServerWorker extends _APIServerBase {
     return Response.internalServerError(body: '$message\n\n$error\n$stack');
   }
 
+  /// [request] (not converted to an [APIRequest]) for [_errorResponse]'s log
+  /// and response body: its query string's values and sensitive headers
+  /// masked, as [APIRequest.toString] ([APIRequest.uriToLogString],
+  /// [APIRequest.maskHeaders]).
   String _requestToString(Request request) {
     var s = StringBuffer();
     s.write('METHOD: ');
@@ -3839,7 +3866,7 @@ final class APIServerWorker extends _APIServerBase {
     s.write('\n');
 
     s.write('URI: ');
-    s.write(request.requestedUri);
+    s.write(APIRequest.uriToLogString(request.requestedUri));
     s.write('\n');
 
     if (request.contentLength != null) {
@@ -3849,7 +3876,7 @@ final class APIServerWorker extends _APIServerBase {
     }
 
     s.write('HEADERS:\n');
-    for (var e in request.headers.entries) {
+    for (var e in APIRequest.maskHeaders(request.headers).entries) {
       s.write('  - ');
       s.write(e.key);
       s.write(': ');
@@ -3918,7 +3945,7 @@ final class APIServerWorker extends _APIServerBase {
       final retPayloadOrig = retPayload;
 
       _log.info(
-        "[DEV] Response #${apiRequest.id} delayed in ${serverResponseDelay.toStringUnit()}: ${apiRequest.requestedUri}",
+        "[DEV] Response #${apiRequest.id} delayed in ${serverResponseDelay.toStringUnit()}: ${APIRequest.uriToLogString(apiRequest.requestedUri)}",
       );
 
       retPayload = Future.delayed(serverResponseDelay, () async {
