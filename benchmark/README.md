@@ -60,7 +60,7 @@ takes, for entities without encrypted fields too:
 |---|---|
 | `DBAdapter.isEncryptedField (*)` | The check of each field condition the SQL encoder encodes: a table with a repository, and one with none (a miss) |
 | `DBRepositoryAdapter.fieldsEncryption [*]` | The encryption of a repository's entity, with its fields known or not (a `GenericEntityHandler` that has seen no entity) |
-| `EntityHandler.describeEntity [*]` | An entity described for a log line (masked if it has encrypted fields) |
+| `EntityHandler.describeEntity [*]` | An entity described for a log line (masked if it has encrypted fields): its handler knowing all, or a referenced entity's fields unknown (masked) |
 | `repository.count (empty table) [fields unknown]` | A query of a repository whose handler doesn't know its fields |
 | `repository.selectByID` / `store (update)` `[encrypted field]` | The cost of an encrypted field itself (AES-GCM), vs `[plain]` |
 

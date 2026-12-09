@@ -49,6 +49,10 @@ double _usPerCallSync(Object? Function() body) {
   return watch.elapsedMicroseconds / calls;
 }
 
+/// [_usPerCallSync] of a [body] that may be asynchronous (an
+/// `APIRoot.call`): awaited only when it returns a `Future`, so a body that
+/// completes synchronously isn't charged an `await`. Used by [_ratio]'s
+/// callers for the `APIRoot.call` guard.
 Future<double> _usPerCallAsync(FutureOr<Object?> Function() body) async {
   var sink = 0;
   var calls = 0;
@@ -65,6 +69,8 @@ Future<double> _usPerCallAsync(FutureOr<Object?> Function() body) async {
   return watch.elapsedMicroseconds / calls;
 }
 
+/// The median of [values] (not changed): [_ratio] compares the medians of
+/// its rounds, so one round disturbed by the machine doesn't decide it.
 double _median(List<double> values) {
   var sorted = values.toList()..sort();
   return sorted[sorted.length ~/ 2];
@@ -130,6 +136,9 @@ class _NeverRegistered extends Entity {
   Map<String, dynamic> toJson() => {'id': id};
 }
 
+/// The routes of the `APIRoot.call` guard: `plain` and `pending` (a
+/// parameter of an entity type that never gets a handler), both with their
+/// log off, so that only the sensitive-parameters check differs.
 class _BenchModule extends APIModule {
   _BenchModule(APIRoot apiRoot) : super(apiRoot, 'bench');
 
@@ -149,6 +158,7 @@ class _BenchModule extends APIModule {
   }
 }
 
+/// The root of [_BenchModule].
 class _BenchRoot extends APIRoot {
   _BenchRoot() : super('hot-path-bench', '1.0');
 
@@ -156,6 +166,10 @@ class _BenchRoot extends APIRoot {
   Set<APIModule> loadModules() => {_BenchModule(this)};
 }
 
+/// A provider with a [DBSQLMemoryAdapter] and its `known_card` repository
+/// (a handler that knows its fields): the fast side of the
+/// `isEncryptedField` and `fieldsEncryption` guards. Closed at the test's
+/// end.
 class _Provider extends EntityRepositoryProvider {
   late final DBSQLMemoryAdapter adapter;
 
@@ -176,6 +190,10 @@ class _Provider extends EntityRepositoryProvider {
   }
 }
 
+/// A provider with a [DBObjectMemoryAdapter] and its `unknown_card`
+/// repository, whose handler never knows its fields (an object adapter: a
+/// SQL one needs them to generate its table): the slow side of the
+/// `fieldsEncryption` guard. Closed at the test's end.
 class _ObjectProvider extends EntityRepositoryProvider {
   late final DBEntityRepository<_UnknownCard> repository;
 

@@ -172,19 +172,24 @@ Future<void> main(List<String> args) async {
   );
 
   // An entity's `toString` in the logs (e.g. a transaction's commit log, at
-  // `INFO`), by a handler of its own (that no other case makes inspect an
-  // entity).
-  var unknownLogHandler = GenericEntityHandler<BenchUnknownLogged>(
-    instantiatorFromMap: (m) => BenchUnknownLogged(m['id'] as int?, ''),
+  // `INFO`). A handler that doesn't know its own fields learns them from the
+  // entity described (from the first call on), but not those of an entity
+  // it references: `BenchHolder` references a `BenchUnknownRef`, whose
+  // handler never sees one (masked, as it may have encrypted fields).
+  GenericEntityHandler<BenchUnknownRef>(
+    instantiatorFromMap: (m) => BenchUnknownRef(m['id'] as int?, ''),
   );
-  var unknownLoggedEntity = BenchUnknownLogged(1, 'joe');
+  var holderHandler = GenericEntityHandler<BenchHolder>(
+    instantiatorDefault: BenchHolder.new,
+  );
+  var holder = BenchHolder(id: 1);
   runner.run(
     'EntityHandler.describeEntity [fields known]',
     () => benchUserEntityHandler.describeEntity(entity),
   );
   runner.run(
-    'EntityHandler.describeEntity [fields unknown]',
-    () => unknownLogHandler.describeEntity(unknownLoggedEntity),
+    'EntityHandler.describeEntity [referenced fields unknown]',
+    () => holderHandler.describeEntity(holder),
   );
 
   // (A select can't run without the entity's fields: see
@@ -385,9 +390,51 @@ class BenchUnknown extends Entity {
   Map<String, dynamic> toJson() => {'id': id, 'name': name};
 }
 
-/// A [BenchUnknown] of another type: for a handler of its own.
-class BenchUnknownLogged extends BenchUnknown {
-  BenchUnknownLogged(super.id, super.name);
+/// A [BenchUnknown] of another type, for a handler of its own: referenced by
+/// [BenchHolder].
+class BenchUnknownRef extends BenchUnknown {
+  BenchUnknownRef(super.id, super.name);
+}
+
+/// An entity referencing a [BenchUnknownRef] (whose fields stay unknown).
+class BenchHolder extends Entity {
+  int? id;
+  BenchUnknownRef? ref;
+
+  BenchHolder({this.id});
+
+  @override
+  String get idFieldName => 'id';
+
+  @override
+  List<String> get fieldsNames => const <String>['id', 'ref'];
+
+  @override
+  V? getField<V>(String key) => switch (key) {
+    'id' => id as V?,
+    'ref' => ref as V?,
+    _ => null,
+  };
+
+  @override
+  TypeInfo? getFieldType(String key) => switch (key) {
+    'id' => TypeInfo.tInt,
+    'ref' => TypeInfo.fromType(BenchUnknownRef),
+    _ => null,
+  };
+
+  @override
+  void setField<V>(String key, V? value) {
+    switch (key) {
+      case 'id':
+        id = value as int?;
+      case 'ref':
+        ref = value as BenchUnknownRef?;
+    }
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'ref': ref?.toJson()};
 }
 
 /// A read-only repository of [BenchUnknown], whose handler has seen no

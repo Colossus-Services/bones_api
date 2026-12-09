@@ -358,6 +358,10 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
     // ignore: discarded_futures
     clearPool();
 
+    // Its repositories are no longer found through it (also by the caches
+    // of other adapters: `isEncryptedField`).
+    EntityRepositoryProvider.notifyRegistryChanged();
+
     _onCloseController.add(this);
 
     return true;
@@ -1053,8 +1057,11 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
 
     var entityRepository = cache[entityOrTableName];
     if (entityRepository != null) {
-      // (Closing it changes the generation: checked anyway.)
-      if (!entityRepository.isClosed) return entityRepository;
+      // Closing it, or its provider (e.g. another adapter), changes the
+      // generation: checked anyway, as a lookup skips them.
+      if (!entityRepository.isClosed && !entityRepository.provider.isClosed) {
+        return entityRepository;
+      }
     } else if (cache.containsKey(entityOrTableName)) {
       return null;
     }

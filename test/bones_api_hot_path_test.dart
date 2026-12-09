@@ -35,6 +35,16 @@ class _CountingGenericEntityHandler<O extends Entity>
 
   int inspectNullCalls = 0;
 
+  /// The calls of [fieldsTypes]: one per traversal of this entity's
+  /// references (`hasEncryptedFieldsDeepIfKnown`).
+  int fieldsTypesCalls = 0;
+
+  @override
+  Map<String, TypeInfo> fieldsTypes([O? o]) {
+    ++fieldsTypesCalls;
+    return super.fieldsTypes(o);
+  }
+
   _CountingGenericEntityHandler({
     super.instantiatorDefault,
     super.instantiatorFromMap,
@@ -177,6 +187,43 @@ class _HolderOfPlainC extends _Holder<_PlainC> {
 
 class _HolderOfCardC extends _Holder<_CardC> {
   _HolderOfCardC({super.id, super.ref});
+}
+
+class _PlainF extends _Plain {
+  _PlainF({super.id});
+}
+
+class _HolderOfPlainF extends _Holder<_PlainF> {
+  _HolderOfPlainF({super.id});
+}
+
+/// An entity with a field whose type it can't tell (`getFieldType` returns
+/// `null` for `extra`): its handler's inspection fails partway.
+class _Untyped extends Entity {
+  int? id;
+
+  _Untyped({this.id});
+
+  @override
+  String get idFieldName => 'id';
+
+  @override
+  List<String> get fieldsNames => const ['id', 'extra'];
+
+  @override
+  V? getField<V>(String key) => key == 'id' ? id as V? : null;
+
+  @override
+  TypeInfo? getFieldType(String key) => key == 'id' ? TypeInfo.tInt : null;
+
+  @override
+  void setField<V>(String key, V? value) {}
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id};
+
+  @override
+  String toString() => 'Untyped${toJson()}';
 }
 
 /// Two entities referencing each other (a cycle), with no encrypted field.
@@ -361,6 +408,13 @@ class _PendingModule extends APIModule {
       config: const APIRouteConfig(log: false),
     );
 
+    routes.any(
+      'untyped',
+      (request) => APIResponse.ok('untyped'),
+      parameters: {'item': TypeInfo.fromType(_UntypedParam)},
+      config: const APIRouteConfig(log: false),
+    );
+
     // Its entity parameter's handler is registered (by `setUpAll`): not
     // pending, never checked again.
     routes.any(
@@ -530,11 +584,16 @@ void main() {
         instantiatorFromMap: (m) => _PlainC(id: m['id']),
       );
 
+      var entity = _HolderOfPlainC(id: 9);
+
       // Unknown: `null`, and `true` (it may have them) from the throwing
       // variant, as before, but not cached:
       expect(holder.hasEncryptedFieldsDeepIfKnown(), isNull);
       expect(holder.hasEncryptedFieldsDeep(), isTrue);
       expect(holder.hasEncryptedFieldsDeepIfKnown(), isNull);
+
+      // Masked while unknown:
+      expect(holder.describeEntity(entity), equals('_HolderOfPlainC#9'));
 
       // Known, with no encrypted field: no longer `true` (it was cached as
       // `true` forever).
@@ -542,10 +601,69 @@ void main() {
       expect(holder.hasEncryptedFieldsDeepIfKnown(), isFalse);
       expect(holder.hasEncryptedFieldsDeep(), isFalse);
 
-      // Masked while unknown, then its `toString`:
-      expect(holder.describeEntity(_HolderOfPlainC(id: 9)), isNot('_Holder#9'));
+      // Then its `toString`:
+      expect(holder.describeEntity(entity), equals('$entity'));
     });
 
+    test('a referenced entity unknown: not traversed again per call', () {
+      var holder = _CountingGenericEntityHandler<_HolderOfPlainF>(
+        instantiatorDefault: _HolderOfPlainF.new,
+      );
+      var referenced = GenericEntityHandler<_PlainF>(
+        instantiatorFromMap: (m) => _PlainF(id: m['id']),
+      );
+
+      var entity = _HolderOfPlainF(id: 4);
+      for (var i = 0; i < _calls; ++i) {
+        expect(holder.hasEncryptedFieldsDeepIfKnown(), isNull);
+        expect(holder.describeEntity(entity), equals('_HolderOfPlainF#4'));
+      }
+      // Its references traversed once (not at each call):
+      expect(holder.fieldsTypesCalls, equals(1));
+
+      // An unrelated handler registered: traversed once more, still unknown.
+      GenericEntityHandler<_Unrelated6>(instantiatorDefault: _Unrelated6.new);
+      for (var i = 0; i < _calls; ++i) {
+        expect(holder.hasEncryptedFieldsDeepIfKnown(), isNull);
+      }
+      expect(holder.fieldsTypesCalls, equals(2));
+
+      // The referenced entity's fields learned: known, and its `toString`.
+      referenced.inspectObject(_PlainF(id: 1));
+      expect(holder.hasEncryptedFieldsDeepIfKnown(), isFalse);
+      expect(holder.describeEntity(entity), equals('$entity'));
+      expect(holder.fieldsTypesCalls, equals(3));
+    });
+
+    test('an entity whose inspection fails partway: unknown, never throws', () {
+      var h = GenericEntityHandler<_Untyped>(
+        instantiatorFromMap: (m) => _Untyped(id: m['id']),
+      );
+
+      var entity = _Untyped(id: 8);
+
+      // Its `getFieldType` has no type for `extra`: inspecting it fails
+      // (only its names cached, as always).
+      expect(() => h.inspectObject(entity), throwsA(isA<TypeError>()));
+
+      for (var i = 0; i < _calls; ++i) {
+        expect(h.knowsFields, isFalse);
+        expect(h.encryptedFieldsIfKnown(), isNull);
+        expect(h.hasEncryptedFieldsDeepIfKnown(), isNull);
+        expect(h.describeEntity(entity), equals('_Untyped#8'));
+        expect(
+          EntityHandler.describeEntityOf(entity, entityHandler: h),
+          equals('_Untyped#8'),
+        );
+      }
+
+      // Its other accessors keep working (as before 1.41.2):
+      expect(h.fieldsNames(), equals(['id', 'extra']));
+      expect(h.getField(entity, 'id'), equals(8));
+    });
+  });
+
+  group('EntityHandler.hasEncryptedFieldsDeep (cont.)', () {
     test('a referenced entity with encrypted fields: `true`, cached', () {
       var holder = GenericEntityHandler<_HolderOfCardC>(
         instantiatorDefault: _HolderOfCardC.new,
@@ -815,6 +933,33 @@ void main() {
       expect(p.adapter.isEncryptedField('closing_card', 'secret'), isFalse);
     });
 
+    test('found in another adapter, then it is closed: not found', () async {
+      var p = _CountingProvider();
+      await p.adapter.ensureInitialized();
+
+      var other = _CountingProvider(
+        repositories: (adapter) => [
+          DBSQLEntityRepository<_ClosedOtherCard>(
+            adapter,
+            'closed_other_card',
+            _cardHandler(_ClosedOtherCard.new),
+          ),
+        ],
+      );
+      await other.adapter.ensureInitialized();
+
+      // Through the global provider (another adapter's repository), cached:
+      expect(p.adapter.isEncryptedField('closed_other_card', 'secret'), isTrue);
+      expect(p.adapter.isEncryptedField('closed_other_card', 'secret'), isTrue);
+
+      // Its adapter closed (not its repository): no longer found.
+      other.adapter.close();
+      expect(
+        p.adapter.isEncryptedField('closed_other_card', 'secret'),
+        isFalse,
+      );
+    });
+
     test('a closed adapter: `false`', () async {
       var p = _CountingProvider(
         repositories: (adapter) => [
@@ -1017,6 +1162,28 @@ void main() {
       expect(handler.sensitiveParametersPendingChecksCount, equals(checks));
     });
 
+    test('a type whose inspection fails: sensitive, never throws', () async {
+      var root = await _pendingRoot('pending-untyped');
+      var handler = root.getModule('pending')!.getRouteHandler('untyped')!;
+
+      expect(handler.sensitiveParameters, isEmpty);
+
+      var entityHandler = GenericEntityHandler<_UntypedParam>(
+        instantiatorFromMap: (m) => _UntypedParam(id: m['id']),
+      );
+      expect(
+        () => entityHandler.inspectObject(_UntypedParam(id: 1)),
+        throwsA(isA<TypeError>()),
+      );
+
+      // Its fields can't be known: it may have encrypted ones.
+      for (var i = 0; i < _calls; ++i) {
+        expect(handler.sensitiveParameters, equals({'item'}));
+        var response = await root.call(_serverRequest('untyped', {'p': '1'}));
+        expect(response.payload, equals('untyped'));
+      }
+    });
+
     test('a registered type: never pending', () async {
       var root = await _pendingRoot('pending-known');
       var handler = root.getModule('pending')!.getRouteHandler('known')!;
@@ -1074,6 +1241,17 @@ class _Unrelated3 extends _Plain {}
 class _Unrelated4 extends _Plain {}
 
 class _Unrelated5 extends _Plain {}
+
+class _Unrelated6 extends _Plain {}
+
+/// An [_Untyped] of its own type: a route parameter.
+class _UntypedParam extends _Untyped {
+  _UntypedParam({super.id});
+}
+
+class _ClosedOtherCard extends EncryptedCard {
+  _ClosedOtherCard({super.id, super.holder, super.secret});
+}
 
 /// A provider with a [DBObjectMemoryAdapter] and its [repository] (an object
 /// adapter: a SQL one needs the fields to generate its table, so a handler

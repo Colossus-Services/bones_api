@@ -76,17 +76,25 @@ class EntityHandlerProvider {
   /// See [registryGeneration].
   static int _registryGeneration = 0;
 
-  /// A counter of the [EntityHandler]s registered, in any
-  /// [EntityHandlerProvider] (of this `Isolate`): a cache of what isn't
-  /// registered yet (e.g. `APIRouteHandler.sensitiveParameters`' pending
-  /// entity types) is checked again only when it changed, not at each use.
+  /// A counter of the changes to what the [EntityHandler]s know, in any
+  /// [EntityHandlerProvider] (of this `Isolate`): a handler registered, or a
+  /// `GenericEntityHandler` that learned its entity's fields. A cache of what
+  /// isn't known yet (e.g. `APIRouteHandler.sensitiveParameters`' pending
+  /// entity types, `EntityHandler.hasEncryptedFieldsDeepIfKnown` of an
+  /// unknown referenced entity) is checked again only when it changed, not
+  /// at each use.
   @internal
   static int get registryGeneration => _registryGeneration;
 
   void _register<O>(EntityHandler<O> entityHandler) {
     _entityHandlers[entityHandler.type] = entityHandler;
-    ++_registryGeneration;
+    _notifyRegistryChanged();
   }
+
+  /// Increments [registryGeneration]: called when a handler is registered,
+  /// and when a `GenericEntityHandler` learns its entity's fields (its
+  /// first entity inspected).
+  static void _notifyRegistryChanged() => ++_registryGeneration;
 
   EntityHandler<O>? getEntityHandler<O>({
     O? obj,
@@ -771,9 +779,41 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
     var resolved = _hasEncryptedFieldsDeepResolved;
     if (resolved != null) return resolved;
 
-    // Cached only when known: checked again at the next call otherwise.
-    return _hasEncryptedFieldsDeepResolved = _hasEncryptedFieldsDeepImpl({});
+    // Still unknown, and no handler registered nor fields learned since the
+    // last check: unknown, without traversing the references again.
+    var generation = EntityHandlerProvider.registryGeneration;
+    if (generation == _hasEncryptedFieldsDeepUnknownCacheGeneration) {
+      return null;
+    }
+
+    bool? hasEncryptedFields;
+    try {
+      hasEncryptedFields = _hasEncryptedFieldsDeepImpl({});
+    } on StateError {
+      // A handler that knows only part of its fields (an entity's inspection
+      // that failed partway): unknown. (Never throws: see `knowsFields`.)
+      hasEncryptedFields = null;
+    }
+
+    if (hasEncryptedFields == null) {
+      // The generation after the check: it may itself make a handler learn
+      // its fields (`knowsFields`), already reflected in this result.
+      _hasEncryptedFieldsDeepUnknownCacheGeneration =
+          EntityHandlerProvider.registryGeneration;
+    } else {
+      _hasEncryptedFieldsDeepResolved = hasEncryptedFields;
+    }
+
+    return hasEncryptedFields;
   }
+
+  /// The [EntityHandlerProvider.registryGeneration] at which
+  /// [hasEncryptedFieldsDeepIfKnown] was last unknown (`null`): it can only
+  /// become known once a handler is registered or learns its fields (a new
+  /// generation), so until then it isn't computed again. Without it, an
+  /// entity referencing one whose fields stay unknown would traverse its
+  /// references at each call (e.g. each log line, [describeEntity]).
+  int _hasEncryptedFieldsDeepUnknownCacheGeneration = -1;
 
   /// [hasEncryptedFieldsDeepIfKnown] of this entity, skipping the
   /// [traversed] types (a cycle of references): only the top call caches its
@@ -819,8 +859,17 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
   /// when encoding it to JSON ([inspectObject]): otherwise every entity it
   /// handles would be masked, and the fields looked for again, at each call
   /// (e.g. each commit log).
+  ///
+  /// Never throws: used by error handlers (e.g. a failed store's log), where
+  /// a throw would hide the error being logged.
   String describeEntity(O o) {
-    if (!knowsFields) inspectObject(o);
+    if (!knowsFields) {
+      try {
+        inspectObject(o);
+      } catch (_) {
+        // An entity that can't be inspected: its fields stay unknown (masked).
+      }
+    }
 
     // Still unknown (e.g. a referenced entity's fields): masked.
     var hasEncryptedFields = hasEncryptedFieldsDeepIfKnown() ?? true;
@@ -3103,7 +3152,7 @@ class GenericEntityHandler<O extends Entity> extends EntityHandler<O> {
   /// instance ([inspectObject]).
   @override
   bool get knowsFields {
-    if (_fieldsNames != null) return true;
+    if (_isInspected) return true;
 
     if (!_defaultInstanceInspectionTried) {
       _defaultInstanceInspectionTried = true;
@@ -3115,7 +3164,7 @@ class GenericEntityHandler<O extends Entity> extends EntityHandler<O> {
       }
     }
 
-    return _fieldsNames != null;
+    return _isInspected;
   }
 
   @override
@@ -3177,6 +3226,11 @@ class GenericEntityHandler<O extends Entity> extends EntityHandler<O> {
       }
     }
 
+    // Inspected once, from the first entity seen. One that fails to be
+    // inspected (e.g. a field with no type: `getFieldType` returning `null`)
+    // leaves only the ID field and the names cached, as always (its other
+    // accessors keep working): [knowsFields] stays `false`, as its types and
+    // annotations aren't known (see [_isInspected]).
     if (o != null && _idFieldNameCache == null) {
       _idFieldNameCache = o.idFieldName;
 
@@ -3201,8 +3255,21 @@ class GenericEntityHandler<O extends Entity> extends EntityHandler<O> {
               }).nonNulls,
             ),
           );
+
+      // Its fields are now known: what was unknown about them (e.g. an
+      // entity referencing this one: `hasEncryptedFieldsDeepIfKnown`) is
+      // checked again.
+      EntityHandlerProvider._notifyRegistryChanged();
     }
   }
+
+  /// If [inspectObject] cached all of this handler's fields' information:
+  /// the names, types and annotations. Not after an inspection that failed
+  /// partway (only the names cached): see [inspectObject].
+  bool get _isInspected =>
+      _fieldsNames != null &&
+      _fieldsTypesCache != null &&
+      _fieldsEntityAnnotations != null;
 
   @override
   String encodeObjectJson(O o) {

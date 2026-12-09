@@ -1542,11 +1542,10 @@ abstract class APIRouteHandler<T> {
     if (pending == null || pending.isEmpty) return resolved;
 
     // No handler registered since the last check: nothing can resolve.
-    var generation = EntityHandlerProvider.registryGeneration;
-    if (generation == _sensitiveParametersPendingCacheGeneration) {
+    if (EntityHandlerProvider.registryGeneration ==
+        _sensitiveParametersPendingCacheGeneration) {
       return resolved;
     }
-    _sensitiveParametersPendingCacheGeneration = generation;
     ++_sensitiveParametersPendingChecksCount;
 
     // Entity parameters whose handler wasn't registered yet: checked again.
@@ -1559,6 +1558,11 @@ abstract class APIRouteHandler<T> {
       if (encrypted) (added ??= {}).add(e.key);
     }
 
+    // The generation after the check: checking a handler may make it learn
+    // its fields (`EntityHandler.knowsFields`), already reflected here.
+    _sensitiveParametersPendingCacheGeneration =
+        EntityHandlerProvider.registryGeneration;
+
     if (added != null) {
       resolved = _sensitiveParametersResolved = Set<String>.unmodifiable({
         ...resolved,
@@ -1570,11 +1574,6 @@ abstract class APIRouteHandler<T> {
   }
 
   Set<String> _resolveSensitiveParameters() {
-    // The pending ones are checked again only once a handler is registered
-    // after this (see `_sensitiveParametersPendingCacheGeneration`):
-    _sensitiveParametersPendingCacheGeneration =
-        EntityHandlerProvider.registryGeneration;
-
     var names = <String>{
       for (var p in config.sensitiveParameters) p.toLowerCase(),
     };
@@ -1595,6 +1594,12 @@ abstract class APIRouteHandler<T> {
         }
       }
     }
+
+    // The pending ones are checked again only once a handler is registered
+    // after this (see `_sensitiveParametersPendingCacheGeneration`). Read
+    // after the checks above, which may make a handler learn its fields.
+    _sensitiveParametersPendingCacheGeneration =
+        EntityHandlerProvider.registryGeneration;
 
     return Set<String>.unmodifiable(names);
   }

@@ -8,7 +8,7 @@ re-check per call. A benchmark of a whole application (`db_users`) measured
 - `DBAdapter.isEncryptedField` (called for each field condition the SQL
   encoder encodes): the repository of a table is cached, also a miss
   (invalidated by `EntityRepositoryProvider.registryGeneration`: a
-  repository registered or closed, a provider known or closed). A table
+  repository registered or closed, a provider or adapter known or closed). A table
   with no repository searched every known provider at each call: 2.4 us →
   0.014 us; a local table 0.031 us → 0.011 us.
 - `DBRepositoryAdapter.fieldsEncryption` (every query, store and load),
@@ -17,15 +17,20 @@ re-check per call. A benchmark of a whole application (`db_users`) measured
   0.008 us.
   - `EntityHandler.knowsFields`, `encryptedFieldsIfKnown` and
     `hasEncryptedFieldsDeepIfKnown`: never throw (`null` while unknown).
+    A handler whose inspection of an entity failed partway (e.g. a field
+    with no type) doesn't know its fields.
   - A `GenericEntityHandler` tries to learn its fields from a
     `createDefault` instance once, not at each check.
 - `EntityHandler.describeEntity` (the entities in the logs, e.g. each
   commit log): a handler that doesn't know its fields yet learns them from
   the entity described. Before, such an entity was always masked
-  (`Type#id`), with no encrypted field too.
+  (`Type#id`), with no encrypted field too. It never throws (it's used by
+  error handlers): an entity that can't be inspected is masked.
 - `EntityHandler.hasEncryptedFieldsDeep`: a referenced entity whose fields
   aren't known yet no longer caches `true` forever (it may have encrypted
-  fields, so still `true`, but checked again until known).
+  fields, so still `true`, but checked again until known). While unknown,
+  the references aren't traversed again until a handler is registered or
+  learns its fields (`EntityHandlerProvider.registryGeneration`).
 - `APIRouteHandler.sensitiveParameters` (an `APIServer` request reads it at
   each call): a parameter of an entity type with no handler registered is
   checked again only once a handler is registered
