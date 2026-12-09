@@ -985,11 +985,22 @@ class ConditionSQLEncoder extends ConditionEncoder {
       required String sourceTable,
     }) {
       if (index == keys.length - 1) {
+        var key = getKey(index);
+
+        // A referenced entity's encrypted field (e.g. `card.secret`): as in
+        // `keyFieldToSQL`, never queryable (nor the condition in the error).
+        if (schemeProvider.isEncryptedField(sourceTable, key.name)) {
+          throw ConditionEncodingError(
+            "Can't query the encrypted field `${key.name}` "
+            "(`EntityField.encrypted()`) of `$sourceTable`",
+          );
+        }
+
         return _resolveFinalField(
           schemeProvider: schemeProvider,
           context: context,
           targetTable: sourceTable,
-          key: getKey(index),
+          key: key,
         );
       }
 

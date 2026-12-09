@@ -1350,22 +1350,50 @@ class DBRepositoryAdapter<O> with Initializable {
        type = type ?? O;
 
   /// The [EntityHandler] of the stored entity, set by its
-  /// [DBEntityRepository]: for [fieldsEncryption].
+  /// [DBEntityRepository] (the first one): for [fieldsEncryption].
   EntityHandler<O>? _entityHandler;
 
+  /// Cache of [fieldsEncryption] (`null`: the entity has no encrypted
+  /// fields), valid once [_fieldsEncryptionIsResolved].
+  DBEntityFieldsEncryption? _fieldsEncryptionResolved;
+
+  /// If [_fieldsEncryptionResolved] was resolved: not before the
+  /// [_entityHandler] is set and knows the entity's fields.
+  bool _fieldsEncryptionIsResolved = false;
+
   /// The encryption of the entity's `EntityField.encrypted()` fields, or
-  /// `null` if it has none (or no [EntityHandler] was set). Resolved on the
-  /// first use, after the entity's fields are known: [doInsert] and
-  /// [doUpdate] encrypt them, the single path into every [DBAdapter];
+  /// `null` if it has none: [doInsert] and [doUpdate] encrypt them, the
+  /// single path into every [DBAdapter];
   /// [DBEntityRepository.resolveEntities] decrypts them.
-  late final DBEntityFieldsEncryption? fieldsEncryption =
-      switch (_entityHandler) {
-        var entityHandler? => DBEntityFieldsEncryption.forEntity(
-          tableName,
-          entityHandler,
-        ),
-        null => null,
-      };
+  ///
+  /// Resolved once the entity's fields are known. Until then (no
+  /// [EntityHandler] set, or a `GenericEntityHandler` with no entity seen
+  /// yet: no `sampleEntity`) it's `null` and not cached. A store always knows
+  /// them (the entity's fields are read before [doInsert]/[doUpdate]). A load
+  /// before any entity was seen can't decrypt: a `GenericEntityHandler` of
+  /// an entity with encrypted fields needs a `sampleEntity`.
+  DBEntityFieldsEncryption? get fieldsEncryption {
+    if (_fieldsEncryptionIsResolved) return _fieldsEncryptionResolved;
+
+    var entityHandler = _entityHandler;
+    if (entityHandler == null) return null;
+
+    DBEntityFieldsEncryption? fieldsEncryption;
+    try {
+      fieldsEncryption = DBEntityFieldsEncryption.forEntity(
+        tableName,
+        entityHandler,
+      );
+    } on StateError {
+      // The entity's fields are not known yet (a `GenericEntityHandler`
+      // that has seen no entity): resolved at a later call.
+      return null;
+    }
+
+    _fieldsEncryptionResolved = fieldsEncryption;
+    _fieldsEncryptionIsResolved = true;
+    return fieldsEncryption;
+  }
 
   @override
   FutureOr<InitializationResult> initialize() =>
@@ -2813,8 +2841,18 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         var id = row[idColumn] ?? row[idFieldName];
         if (id == null) continue;
 
-        var o = await selectByID(id);
+        // Re-loaded (only this entity: `innocuous`), and its CURRENT values
+        // stored, not the batch row's: a value changed since the batch was
+        // read is not overwritten with the old one (and is encrypted again).
+        var o = await selectByID(
+          id,
+          resolutionRules: EntityResolutionRules.innocuous,
+        );
         if (o == null) continue;
+
+        var currentFields = <String, dynamic>{
+          for (var f in plainFields.keys) f: entityHandler.getField(o, f),
+        };
 
         var opUpdate = TransactionOperationUpdate(
           name,
@@ -2827,7 +2865,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
           opUpdate,
           o,
           id,
-          plainFields,
+          currentFields,
           idFieldName: idFieldName,
           preFinish: (id) {
             trackEntity(o, stored: true);

@@ -308,11 +308,23 @@ abstract class APIRoot with Initializable, Closable {
 
   /// Checks that the `EntityField.encrypted()` fields of the repositories of
   /// this API can be encrypted (an [EntityFieldCipher.global]). Without a
-  /// cipher, in development ([APIConfig.development]) a warning is logged
-  /// (their values are stored NOT encrypted); otherwise it throws a
-  /// [StateError] (the API doesn't start). Both explain how to configure it.
+  /// cipher, in development ([APIConfig.development]) a warning is logged and
+  /// [EntityFieldCipher.allowPlainStorage] is set (their values are stored
+  /// NOT encrypted); otherwise it throws a [StateError] (the API doesn't
+  /// start). Both explain how to configure it.
+  ///
+  /// A repository whose entity's fields are not known yet (a
+  /// `GenericEntityHandler` that has seen no entity) can't be checked: it's
+  /// skipped. Storing its encrypted fields still fails without a cipher
+  /// (outside development), see `DBEntityFieldsEncryption.encryptFields`.
   void _checkEntityFieldsEncryption() {
     if (EntityFieldCipher.global != null) return;
+
+    // In development without a key: stored plain (with warnings), for every
+    // repository (also those not checked below).
+    if (apiConfig.development) {
+      EntityFieldCipher.allowPlainStorage = true;
+    }
 
     var providers = _entityRepositoryProvidersResolved;
     if (providers == null || providers.isEmpty) return;
@@ -326,10 +338,17 @@ abstract class APIRoot with Initializable, Closable {
       );
     }
 
-    var encryptedFields = [
-      for (var r in repositories.values)
-        for (var f in r.entityHandler.encryptedFields()) '${r.name}.$f',
-    ];
+    var encryptedFields = <String>[];
+    for (var r in repositories.values) {
+      Set<String> fields;
+      try {
+        fields = r.entityHandler.encryptedFields();
+      } on StateError {
+        // The entity's fields are not known yet: not checked.
+        continue;
+      }
+      encryptedFields.addAll(fields.map((f) => '${r.name}.$f'));
+    }
     if (encryptedFields.isEmpty) return;
 
     var configKey = EntityFieldCipherAESGCM.configKey;

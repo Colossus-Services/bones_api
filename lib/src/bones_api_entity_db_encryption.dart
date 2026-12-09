@@ -63,10 +63,15 @@ class DBEntityFieldsEncryption {
 
   /// The [fields] to store, with the encrypted fields' values encrypted.
   /// - [fields] is not changed: a copy is returned when a value is encrypted.
-  /// - A `null` or empty value is stored as is (nothing secret), and so is an
-  ///   already encrypted value.
-  /// - Without a cipher ([EntityFieldCipher.global]) the plain value is
-  ///   stored, with a warning: `APIRoot` allows it only in development.
+  /// - A `null` or empty value is stored as is (nothing secret).
+  /// - A value that is already encrypted for this field (decrypted by the
+  ///   cipher, e.g. an entity built from a dump of the stored values) is
+  ///   stored as is: not encrypted twice. Any other value is encrypted, also a
+  ///   plain value that merely starts with [EntityFieldCipher.prefix].
+  /// - Without a cipher ([EntityFieldCipher.global]): throws an
+  ///   [EntityFieldCipherException], unless
+  ///   [EntityFieldCipher.allowPlainStorage] (development): the plain value is
+  ///   stored, with a warning.
   Map<String, dynamic> encryptFields(Map<String, dynamic> fields) {
     Map<String, dynamic>? encrypted;
 
@@ -83,10 +88,18 @@ class DBEntityFieldsEncryption {
         );
       }
 
-      if (value.isEmpty || EntityFieldCipher.isEncrypted(value)) continue;
+      if (value.isEmpty) continue;
 
       var cipher = EntityFieldCipher.global;
       if (cipher == null) {
+        if (!EntityFieldCipher.allowPlainStorage) {
+          throw EntityFieldCipherException(
+            "Can't store the encrypted field `$tableName.$f`: no "
+            "`EntityFieldCipher` configured "
+            "(`${EntityFieldCipherAESGCM.configKey}`)",
+          );
+        }
+
         _log.warning(
           'Storing the encrypted field `$tableName.$f` NOT ENCRYPTED: no '
           '`EntityFieldCipher` configured (`${EntityFieldCipherAESGCM.configKey}`).',
@@ -94,8 +107,11 @@ class DBEntityFieldsEncryption {
         continue;
       }
 
+      var aad = _aad(f);
+      if (cipher.isDecryptable(value, aad: aad)) continue;
+
       encrypted ??= Map<String, dynamic>.of(fields);
-      encrypted[f] = cipher.encrypt(value, aad: _aad(f));
+      encrypted[f] = cipher.encrypt(value, aad: aad);
     }
 
     return encrypted ?? fields;

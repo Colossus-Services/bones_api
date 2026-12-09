@@ -11,6 +11,8 @@ import 'package:statistics/statistics.dart';
 import 'bones_api_authentication.dart';
 import 'bones_api_base.dart';
 import 'bones_api_entity.dart';
+import 'bones_api_entity_cipher.dart';
+import 'bones_api_entity_db.dart';
 import 'bones_api_entity_reference.dart';
 import 'bones_api_entity_rules.dart';
 import 'bones_api_extension.dart';
@@ -1133,8 +1135,18 @@ class APIDBModule extends APIModule {
         .toMapFromEntries()
         .resolveAllValues();
 
+    var repositoriesByName = {for (var r in allRepositories.values) r.name: r};
+
     var dumpJson = dump.entries
-        .map((e) => MapEntry(e.key, _entitiesToJsonMap(e.value)))
+        .map(
+          (e) => MapEntry(
+            e.key,
+            _encryptDumpFields(
+              repositoriesByName[e.key],
+              _entitiesToJsonMap(e.value),
+            ),
+          ),
+        )
         .where((e) => e.value.isNotEmpty)
         .toMapFromEntries();
 
@@ -1306,6 +1318,55 @@ class APIDBModule extends APIModule {
 
   List<Map<String, dynamic>> _entitiesToJsonMap(Iterable<Object> list) {
     return list.map(_entityToJsonMap).toList();
+  }
+
+  /// The [entities] (JSON) of [repository] in the [dump], with their
+  /// `EntityField.encrypted()` fields as stored: encrypted (the entities
+  /// loaded have the plain values), so a dump never has a secret in clear.
+  /// Stored again (e.g. as samples), an encrypted value is kept as is
+  /// (`DBEntityFieldsEncryption.encryptFields`). Without a cipher they are
+  /// removed (`null`), with a warning.
+  List<Map<String, dynamic>> _encryptDumpFields(
+    EntityRepository? repository,
+    List<Map<String, dynamic>> entities,
+  ) {
+    if (repository == null || entities.isEmpty) return entities;
+
+    Set<String> encryptedFields;
+    try {
+      encryptedFields = repository.entityHandler.encryptedFields();
+    } on StateError {
+      // No entity seen yet (`GenericEntityHandler`): but [entities] is not
+      // empty, so it was (`selectAll`).
+      encryptedFields = const {};
+    }
+    if (encryptedFields.isEmpty) return entities;
+
+    var tableName = repository is DBEntityRepository
+        ? repository.tableName
+        : repository.name;
+
+    var cipher = EntityFieldCipher.global;
+    if (cipher == null) {
+      _log.warning(
+        "Dump of `${repository.name}` WITHOUT its encrypted fields "
+        "(no `EntityFieldCipher`): $encryptedFields",
+      );
+    }
+
+    for (var e in entities) {
+      for (var f in encryptedFields) {
+        var value = e[f];
+        if (value is! String || value.isEmpty) continue;
+
+        e[f] = cipher?.encrypt(
+          value,
+          aad: EntityFieldCipher.fieldAAD(tableName, f),
+        );
+      }
+    }
+
+    return entities;
   }
 
   Map<String, dynamic> _entityToJsonMap(Object e) {

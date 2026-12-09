@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:async_extension/async_extension.dart';
 import 'package:collection/collection.dart';
 import 'package:logging/logging.dart' as logging;
@@ -752,6 +754,9 @@ class DBMySQLAdapter extends DBSQLAdapter<DBMySqlConnectionWrapper>
       return 'DECIMAL(65, 0)'; // integers with maximum of 62 digits.
     } else if (type.type == DynamicInt) {
       return 'DECIMAL(65, 0)'; // integers with maximum of 62 digits.
+    } else if (type.isString &&
+        (entityFieldAnnotations?.hasEncrypted ?? false)) {
+      return _encryptedFieldSQLType(column, entityFieldAnnotations!);
     }
 
     var sqlType = super.typeToSQLType(
@@ -763,21 +768,54 @@ class DBMySQLAdapter extends DBSQLAdapter<DBMySqlConnectionWrapper>
 
     if (sqlType == 'VARCHAR') {
       var sz = getVarcharPreferredSize(column);
-
-      // An encrypted field holds the (longer) encrypted value of a value of
-      // the preferred size. Over the size of a `VARCHAR` that fits a row
-      // (64KB per row, `utf8mb4`): `MEDIUMTEXT`.
-      if (entityFieldAnnotations?.hasEncrypted ?? false) {
-        sz = EntityFieldCipherAESGCM.encryptedLength(sz);
-        if (sz > 16383) return 'MEDIUMTEXT';
-      }
-
       return 'VARCHAR($sz)';
     } else if (sqlType == 'DECIMAL') {
       return 'DECIMAL(27,12)';
     }
 
     return sqlType;
+  }
+
+  /// The largest `VARCHAR` of an encrypted field: an `ascii` column (1 byte
+  /// per character) within the 64KB row limit, with room for other columns.
+  static const int _encryptedFieldMaxVarchar = 16383;
+
+  /// The plain size of an encrypted field with no `maximum`: its column's
+  /// preferred size up to this (a `text`/`json` column's 65535 would exceed
+  /// [_encryptedFieldMaxVarchar] once encrypted).
+  static const int _encryptedFieldDefaultMaxPlainSize = 2048;
+
+  /// The column type of an `EntityField.encrypted()` field (by
+  /// [typeToSQLType]): a `VARCHAR` sized for the encrypted value of its
+  /// `maximum` (or of the [column]'s preferred size, up to
+  /// [_encryptedFieldDefaultMaxPlainSize]), in the `ascii` charset
+  /// (an encrypted value is base64): not `utf8mb4`, where each character
+  /// counts 4 bytes of the 64KB row limit (a few encrypted columns would
+  /// exceed it). Not `TEXT`: read as a `Blob` by the driver, not a `String`.
+  ///
+  /// - Throws an [ArgumentError] if the encrypted value can be longer than
+  ///   [_encryptedFieldMaxVarchar]: the field's `maximum` must be lower.
+  String _encryptedFieldSQLType(
+    String column,
+    List<EntityField> entityFieldAnnotations,
+  ) {
+    var plainSize =
+        entityFieldAnnotations.maximum.firstOrNull?.toInt() ??
+        math.min(
+          getVarcharPreferredSize(column),
+          _encryptedFieldDefaultMaxPlainSize,
+        );
+
+    var size = EntityFieldCipherAESGCM.encryptedLength(plainSize);
+    if (size > _encryptedFieldMaxVarchar) {
+      throw ArgumentError(
+        "The encrypted field `$column` is too large for a MySQL `VARCHAR` "
+        "($size > $_encryptedFieldMaxVarchar characters encrypted): set a "
+        "lower `EntityField.maximum` (its plain size: $plainSize)",
+      );
+    }
+
+    return 'VARCHAR($size) CHARACTER SET ascii';
   }
 
   @override

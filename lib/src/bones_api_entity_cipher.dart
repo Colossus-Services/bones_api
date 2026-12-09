@@ -26,13 +26,35 @@ abstract class EntityFieldCipher {
 
   /// The [EntityFieldCipher] of the `DBEntityRepository`s of this isolate, or
   /// `null` when none is configured: storing a non-empty encrypted field then
-  /// stores its plain value (`APIRoot` allows it only in development) and
-  /// loading an encrypted value throws an [EntityFieldCipherException].
+  /// throws an [EntityFieldCipherException] (unless [allowPlainStorage]), and
+  /// so does loading an encrypted value.
   static EntityFieldCipher? global;
 
-  /// Returns `true` if [value] is an encrypted value (starts with [prefix]).
+  /// If `true`, with no [global] cipher a non-empty encrypted field is stored
+  /// plain (with a warning) instead of failing. Default: `false` (fail
+  /// closed: a process that never configured a cipher, e.g. a script, can't
+  /// store a secret in clear). `APIRoot` sets it only in development
+  /// (`APIConfig.development`) with no key configured.
+  static bool allowPlainStorage = false;
+
+  /// Returns `true` if [value] looks like an encrypted value (starts with
+  /// [prefix]). Only a format check: a plain value can start with [prefix]
+  /// too (see [isDecryptable]).
   static bool isEncrypted(String? value) =>
       value != null && value.startsWith(prefix);
+
+  /// Returns `true` if [value] is an encrypted value that this cipher
+  /// decrypts with [aad]: an [isEncrypted] value that is not just a plain
+  /// value starting with [prefix].
+  bool isDecryptable(String value, {required String aad}) {
+    if (!isEncrypted(value)) return false;
+    try {
+      decrypt(value, aad: aad);
+      return true;
+    } on EntityFieldCipherException {
+      return false;
+    }
+  }
 
   /// The `aad` of the field [fieldName] of the entity [entityName].
   static String fieldAAD(String entityName, String fieldName) =>

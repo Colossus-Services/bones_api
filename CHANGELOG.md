@@ -7,18 +7,32 @@ encrypted with AES-256-GCM.
   `DBEntityRepository` and decrypted when loaded. The entity, and so the app,
   always has the plain value. It works with every adapter: SQL (PostgreSQL,
   MySQL, SQLite, `DBSQLMemoryAdapter`) and object (memory, directory, GCS).
-  - `null` and empty values are stored as they are.
-  - It can't be `unique`, `indexed` or in a query condition: each encryption
-    of a value is different (a random nonce). A condition on it throws a
-    `ConditionEncodingError`.
+  - `null` and empty values are stored as they are. Any other value is
+    encrypted, also a plain value starting with `enc:`. A value already
+    encrypted for the field (e.g. restored from a dump) is stored as it is,
+    never encrypted twice.
+  - Without a cipher, storing it fails (`EntityFieldCipherException`), unless
+    `EntityFieldCipher.allowPlainStorage` (set by `APIRoot` only in
+    development).
+  - It can't be `unique`, `indexed` or in a query condition, also through a
+    reference (`card.secret`): each encryption of a value is different (a
+    random nonce). A condition on it throws a `ConditionEncodingError`.
   - An invalid value (e.g. over its `maximum`) is masked in its
     `EntityFieldInvalid` (`EntityField.encryptedValueMask`): its message is
     logged.
   - Its column's size fits the encrypted value: `VARCHAR` of
-    `EntityFieldCipherAESGCM.encryptedLength(maximum)` (MySQL: of the
-    preferred size; `MEDIUMTEXT` when over 16383).
+    `EntityFieldCipherAESGCM.encryptedLength(maximum)`. MySQL: a
+    `VARCHAR(...) CHARACTER SET ascii` of its `maximum` or preferred size (up
+    to 2048), refused over 16383. An existing column is not resized: widen it
+    before encrypting its values.
+  - A `GenericEntityHandler` of an entity with encrypted fields needs a
+    `sampleEntity`: its fields must be known to decrypt the first load.
   - Decrypting doesn't hide the value from responses: an API response still
     needs access rules (`EntityAccessRules.blockFields`).
+  - The ciphertext is bound to its table and field, not to its row: someone
+    with write access to the database can swap two rows' values.
+- `APIDBModule.dump`: the encrypted fields are dumped encrypted (as stored),
+  or left out with no cipher: a dump never has them in clear.
 - `EntityFieldCipher`: the cipher of the encrypted fields, registered per
   `Isolate` in `EntityFieldCipher.global`.
   - `EntityFieldCipherAESGCM`: AES-256-GCM. An encrypted value is
@@ -33,11 +47,15 @@ encrypted with AES-256-GCM.
     are stored NOT encrypted;
   - otherwise, the API doesn't start (a `StateError` that explains how to
     configure it).
+  - A repository whose entity's fields are not known yet (a
+    `GenericEntityHandler` with no entity seen) is not checked, and doesn't
+    stop the API from starting.
 - `APIConfig.toString`: the `entity_field_encryption` section is masked, so its
   keys aren't printed (e.g. by `APIServer.run` with `verbose`).
 - `DBEntityRepository.encryptPlainFields()`: encrypts the plain values stored
   before a field was encrypted (they load as they are). Returns the number of
-  entities updated.
+  entities updated. It stores each entity's current value, re-loaded just
+  before, not the value read with its batch.
 - `EntityHandler.encryptedFields()`: the names of the encrypted fields.
 - `SchemeProvider.isEncryptedField`.
 - Dependency: `pointycastle: ^4.0.0`.
