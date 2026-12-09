@@ -30,6 +30,7 @@
 /// {@canonicalFor bones_api_base.APIRouteFunction}
 /// {@canonicalFor bones_api_base.APIRouteHandler}
 /// {@canonicalFor bones_api_base.APIRouteInfo}
+/// {@canonicalFor bones_api_base.APISensitive}
 /// {@canonicalFor bones_api_base.BonesAPI}
 /// {@canonicalFor bones_api_base.CacheControlDirective}
 /// {@canonicalFor bones_api_base.CacheControl}

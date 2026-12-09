@@ -7,6 +7,7 @@ import 'package:async_extension/async_extension.dart';
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart' show sha256, sha384, sha512;
 import 'package:logging/logging.dart' as logging;
+import 'package:meta/meta_meta.dart';
 import 'package:reflection_factory/reflection_factory.dart';
 import 'package:shared_map/shared_map.dart';
 import 'package:statistics/statistics.dart';
@@ -21,6 +22,7 @@ import 'bones_api_entity.dart';
 import 'bones_api_entity_cipher.dart';
 import 'bones_api_entity_rules.dart';
 import 'bones_api_error_zone.dart';
+import 'bones_api_extension.dart';
 import 'bones_api_initializable.dart';
 import 'bones_api_logging.dart';
 import 'bones_api_mixin.dart';
@@ -53,7 +55,7 @@ typedef APILogger = void Function(
 /// Bones API Library class.
 class BonesAPI {
   // ignore: constant_identifier_names
-  static const String VERSION = '1.40.0';
+  static const String VERSION = '1.41.0';
 
   static bool _boot = false;
 
@@ -1402,6 +1404,29 @@ class APIRootInfo {
   }
 }
 
+/// Marks a route's parameter as sensitive (e.g. a card number, a password or
+/// a token): its value is never logged ([APIRequest.toString] shows
+/// `<sensitive>`), and receiving it in the URL query string (kept in access
+/// logs) logs a warning. See [APIRouteHandler.sensitiveParameters].
+///
+/// ```dart
+/// Future<APIResponse<Card>> register(
+///   int customerId,
+///   @APISensitive() String cardNumber,
+/// ) async { ... }
+/// ```
+///
+/// The module's reflection must be regenerated (`build_runner`) after
+/// adding it. For a route added without reflection, see
+/// [APIRouteConfig.sensitiveParameters].
+@Target({TargetKind.parameter})
+class APISensitive {
+  const APISensitive();
+
+  @override
+  String toString() => 'APISensitive';
+}
+
 /// An API route config.
 class APIRouteConfig {
   static const APIRouteConfig defaultConfig = APIRouteConfig();
@@ -1413,11 +1438,32 @@ class APIRouteConfig {
   /// and won't warn if the call response is slow.
   final bool slowCall;
 
-  const APIRouteConfig({this.log = true, this.slowCall = false});
+  /// The names of the route's sensitive parameters (as [APISensitive]),
+  /// for a route added without reflection (also merged with the
+  /// [APISensitive] parameters of a reflected route's method). See
+  /// [APIRouteHandler.sensitiveParameters].
+  final Set<String> sensitiveParameters;
+
+  const APIRouteConfig({
+    this.log = true,
+    this.slowCall = false,
+    this.sensitiveParameters = const <String>{},
+  });
+
+  /// This config with [sensitiveParameters] also having [names].
+  APIRouteConfig withSensitiveParameters(Iterable<String> names) {
+    if (names.isEmpty) return this;
+    return APIRouteConfig(
+      log: log,
+      slowCall: slowCall,
+      sensitiveParameters: {...sensitiveParameters, ...names},
+    );
+  }
 
   @override
   String toString() {
-    return 'APIRouteConfig{log: $log, slowCall: $slowCall}';
+    return 'APIRouteConfig{log: $log, slowCall: $slowCall'
+        '${sensitiveParameters.isNotEmpty ? ', sensitiveParameters: $sensitiveParameters' : ''}}';
   }
 }
 
@@ -1447,6 +1493,89 @@ abstract class APIRouteHandler<T> {
     APIRouteConfig? config,
   ) : rules = List<APIRouteRule>.unmodifiable(rules ?? <APIRouteRule>[]),
       config = config ?? APIRouteConfig.defaultConfig;
+
+  /// Cache of [sensitiveParameters]: resolved at its first use (a call),
+  /// when the entities' handlers are registered.
+  Set<String>? _sensitiveParametersResolved;
+
+  /// The names (lowercase: matched ignoring case, as the parameters are
+  /// read) of this route's sensitive parameters:
+  /// - [APIRouteConfig.sensitiveParameters] (with the [APISensitive]
+  ///   parameters of a reflected route's method);
+  /// - a parameter whose type is an entity with encrypted fields
+  ///   (`EntityField.encrypted()`, also referenced:
+  ///   [EntityHandler.hasEncryptedFieldsDeep]).
+  ///
+  /// Used by [APIRequest.isSensitiveParameter] (its `toString`) and to warn
+  /// when one is received in the URL query string.
+  Set<String> get sensitiveParameters =>
+      _sensitiveParametersResolved ??= _resolveSensitiveParameters();
+
+  Set<String> _resolveSensitiveParameters() {
+    var names = <String>{
+      for (var p in config.sensitiveParameters) p.toLowerCase(),
+    };
+
+    var parameters = this.parameters;
+    if (parameters != null) {
+      for (var e in parameters.entries) {
+        if (_isEntityWithEncryptedFields(e.value)) {
+          names.add(e.key.toLowerCase());
+        }
+      }
+    }
+
+    return Set<String>.unmodifiable(names);
+  }
+
+  /// If [type] is an entity (or a `List`/reference of one) with encrypted
+  /// fields: its values (e.g. from the payload) are the plain secrets.
+  static bool _isEntityWithEncryptedFields(TypeInfo type) {
+    var entityType = type.entityType;
+    if (entityType == null) return false;
+
+    var handler = EntityHandlerProvider.globalProvider.getEntityHandler(
+      type: entityType,
+    );
+    if (handler == null) return false;
+
+    try {
+      return handler.hasEncryptedFieldsDeep();
+    } on StateError {
+      // Its fields are not known yet: may have them.
+      return true;
+    }
+  }
+
+  /// The sensitive parameters (lowercase) already warned about by
+  /// [_warnSensitiveQueryParameters]: once per route and parameter, not per
+  /// request.
+  final Set<String> _sensitiveQueryParametersWarnedCache = <String>{};
+
+  /// Logs a warning (once per parameter) when a [sensitiveParameters] is
+  /// received in the URL query string of an HTTP request: a URL is kept in
+  /// access logs (servers, proxies, load balancers), where it can't be
+  /// masked. Never with the value. A request built in code (no
+  /// [APIRequest.originalRequest]) has its parameters in a built URI: not
+  /// checked. Called by [call].
+  void _warnSensitiveQueryParameters(APIRequest request) {
+    if (request.originalRequest == null) return;
+
+    var sensitive = sensitiveParameters;
+    if (sensitive.isEmpty) return;
+
+    for (var name in request.requestedUri.queryParameters.keys) {
+      var nameLC = name.toLowerCase();
+      if (!sensitive.contains(nameLC)) continue;
+      if (!_sensitiveQueryParametersWarnedCache.add(nameLC)) continue;
+
+      _log.warning(
+        "Sensitive parameter `$name` of route `${module.name}.$routeName` "
+        "received in the URL query string: send it in the request body "
+        "(a URL is kept in access logs).",
+      );
+    }
+  }
 
   EntityResolutionRules? _entityResolutionRules;
 
@@ -1550,6 +1679,8 @@ abstract class APIRouteHandler<T> {
   /// - Otherwise (authenticated, but refused): `403` in an HTTP server.
   FutureOr<APIResponse<T>> call(APIRequest request) {
     request._routeHandler = this;
+
+    _warnSensitiveQueryParameters(request);
 
     if (!checkRules(request)) {
       _log.warning(
@@ -1721,14 +1852,42 @@ class APIRouteInfo {
   /// Returns the rules of the route.
   List<APIRouteRule> get rules => routeHandler.rules;
 
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    if (method != null) 'method': method!.name,
-    if (parameters != null && parameters!.isNotEmpty)
-      'parameters': parametersAsJson,
-    'uri': uriAsJson,
-    if (rules.isNotEmpty) 'rules': rules,
-  };
+  /// The names of the route's sensitive parameters
+  /// ([APIRouteHandler.sensitiveParameters], e.g. [APISensitive]): its
+  /// [parameters] (with their declared names) and the configured ones.
+  List<String> get sensitiveParameters {
+    var sensitive = routeHandler.sensitiveParameters;
+    if (sensitive.isEmpty) return const <String>[];
+
+    var names = <String>[
+      ...?parameters?.keys.where((k) => sensitive.contains(k.toLowerCase())),
+    ];
+    var namesLC = names.map((n) => n.toLowerCase()).toSet();
+
+    // Configured, but not a declared parameter (e.g. a route without
+    // reflection):
+    names.addAll(
+      routeHandler.config.sensitiveParameters.where(
+        (n) => !namesLC.contains(n.toLowerCase()),
+      ),
+    );
+
+    return names;
+  }
+
+  Map<String, dynamic> toJson() {
+    var sensitiveParameters = this.sensitiveParameters;
+    return {
+      'name': name,
+      if (method != null) 'method': method!.name,
+      if (parameters != null && parameters!.isNotEmpty)
+        'parameters': parametersAsJson,
+      if (sensitiveParameters.isNotEmpty)
+        'sensitiveParameters': sensitiveParameters,
+      'uri': uriAsJson,
+      if (rules.isNotEmpty) 'rules': rules,
+    };
+  }
 
   Map<String, String> get parametersAsJson => Map<String, String>.fromEntries(
     parameters!.entries
@@ -2860,16 +3019,126 @@ class APIRequest extends APIMetricSet with APIPayload {
     _transactions.clear();
   }
 
+  /// The parts of a name that make it sensitive (case-insensitive): a
+  /// header or parameter whose name contains one of them has its value
+  /// masked ([isSensitiveName]). Matched as parts, not words: also
+  /// `x-apitoken` or `sessionid`. A harmless match (e.g. `sec-websocket-key`)
+  /// only hides a value from the logs.
+  static const List<String> sensitiveNameParts = [
+    'token',
+    'secret',
+    'password',
+    'passwd',
+    'key',
+    'auth',
+    'session',
+    'signature',
+    'credential',
+  ];
+
+  /// Exact names (lowercase) also sensitive ([isSensitiveName]): the
+  /// credentials headers not matched by [sensitiveNameParts]. An app can add
+  /// its own.
+  static final Set<String> sensitiveNames = <String>{'cookie', 'set-cookie'};
+
+  /// If a header or parameter [name] is sensitive (its value never logged):
+  /// it contains one of [sensitiveNameParts], is one of [sensitiveNames], or
+  /// is a standard masked JSON field (`Json.standardJsonMaskField`, e.g.
+  /// `pass`, `pin`).
+  static bool isSensitiveName(String name) {
+    var nameLC = name.trim().toLowerCase();
+    if (sensitiveNames.contains(nameLC)) return true;
+    if (sensitiveNameParts.any(nameLC.contains)) return true;
+    return Json.standardJsonMaskField(nameLC);
+  }
+
+  /// If the parameter [name] is sensitive (its value never logged): one of
+  /// the [routeHandler]'s [APIRouteHandler.sensitiveParameters] (e.g.
+  /// [APISensitive]), or [isSensitiveName] (also before the route is
+  /// resolved).
+  bool isSensitiveParameter(String name) {
+    if (isSensitiveName(name)) return true;
+    return _routeHandler?.sensitiveParameters.contains(name.toLowerCase()) ??
+        false;
+  }
+
+  /// The [parameters] in [toString]: only their names, or, with
+  /// [withValues], their values with the sensitive ones
+  /// ([isSensitiveParameter]) masked as `<sensitive>`.
+  String _parametersToString({required bool withValues}) {
+    if (!withValues) return '${parameters.keys.toList()}';
+
+    var masked = parameters.map(
+      (k, v) => MapEntry(k, isSensitiveParameter(k) ? '<sensitive>' : v),
+    );
+    return '$masked';
+  }
+
+  /// The [headers] in [toString], with the sensitive ones ([isSensitiveName])
+  /// masked ([_maskHeaderValue]).
+  String _headersToString() {
+    var masked = headers.map(
+      (k, v) => MapEntry(k, isSensitiveName(k) ? _maskHeaderValue(k, v) : v),
+    );
+    return '$masked';
+  }
+
+  /// A sensitive header's value masked, keeping what helps debugging
+  /// without the secret:
+  /// - `Authorization`: its scheme (`Bearer <masked>`).
+  /// - `Cookie` / `Set-Cookie`: the cookies' names (`<masked: a, b>`).
+  /// - Otherwise: `<masked>`.
+  ///
+  /// A multi-value header (a `List`) is masked per value.
+  static Object _maskHeaderValue(String name, Object? value) {
+    if (value is List) {
+      return value.map((v) => _maskHeaderValue(name, v)).toList();
+    }
+
+    var nameLC = name.toLowerCase();
+    var str = value?.toString() ?? '';
+
+    if (nameLC == 'authorization' || nameLC == 'proxy-authorization') {
+      var idx = str.indexOf(' ');
+      return idx > 0 ? '${str.substring(0, idx)} <masked>' : '<masked>';
+    }
+
+    if (nameLC == 'cookie' || nameLC == 'set-cookie') {
+      // `Set-Cookie`: only its first part is the cookie (then attributes).
+      var cookies = nameLC == 'set-cookie'
+          ? [str.split(';').first]
+          : str.split(';');
+      var names = cookies
+          .map((c) => c.split('=').first.trim())
+          .where((n) => n.isNotEmpty)
+          .toList();
+      return names.isEmpty ? '<masked>' : '<masked: ${names.join(', ')}>';
+    }
+
+    return '<masked>';
+  }
+
+  /// This request described for logs:
+  /// - its [parameters]: only their names, unless [withParameterValues]
+  ///   (e.g. in development): then their values, the sensitive ones
+  ///   ([isSensitiveParameter], e.g. [APISensitive]) masked;
+  /// - its [headers] ([withHeaders]): the sensitive ones ([isSensitiveName],
+  ///   e.g. `Authorization`, `Cookie`) masked;
+  /// - its payload ([withPayload]): only its length and MIME type.
   @override
-  String toString({bool withHeaders = true, bool withPayload = true}) {
-    var headersStr = withHeaders ? ', headers: $headers' : '';
+  String toString({
+    bool withHeaders = true,
+    bool withPayload = true,
+    bool withParameterValues = false,
+  }) {
+    var headersStr = withHeaders ? ', headers: ${_headersToString()}' : '';
     var payloadStr = withPayload && hasPayload
         ? ', payloadLength: $payloadLength, payloadMimeType: $payloadMimeType'
         : '';
 
     return 'APIRequest#$id{ method: ${method.name}, '
         'path: $path, '
-        'parameters: $parameters, '
+        'parameters: ${_parametersToString(withValues: withParameterValues)}, '
         'requester: ${requesterAddress != null ? '$requesterAddress ' : ''}(${requesterSource.name}), '
         'scheme: $scheme, '
         'origin: $origin'

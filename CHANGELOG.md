@@ -1,3 +1,37 @@
+## 1.41.0
+
+A minor version: sensitive route parameters (`@APISensitive()`), and no
+secret in the requests' logs (`APIRequest.toString`).
+
+- `APIRequest.toString`: safe by default (every log of a request).
+  - Only the parameters' names, unless `withParameterValues` (the route
+    error log asks for them only in development): then the sensitive ones
+    are masked as `<sensitive>` (`APIRequest.isSensitiveParameter`).
+  - The sensitive headers' values are masked (`APIRequest.isSensitiveName`):
+    `Authorization: Bearer <masked>` (its scheme kept),
+    `Cookie: <masked: session, theme>` (the cookies' names kept),
+    otherwise `<masked>`.
+  - Before, the route error log printed the parameters' values, and the
+    uncaught asynchronous error log also the headers (`Authorization`,
+    `Cookie`).
+- `APIRequest.isSensitiveName`: a header or parameter name that contains
+  `token`, `secret`, `password`, `passwd`, `key`, `auth`, `session`,
+  `signature` or `credential` (`APIRequest.sensitiveNameParts`; also
+  `x-apitoken`, `access_token`), or is in `APIRequest.sensitiveNames`
+  (`cookie`, `set-cookie`; an app can add its own), or a standard masked
+  JSON field (`Json.standardJsonMaskField`).
+- `@APISensitive()`: marks a route method's parameter as sensitive (its
+  value never logged). The module's reflection must be regenerated.
+- `APIRouteConfig.sensitiveParameters`: the sensitive parameters of a route
+  added without reflection.
+- `APIRouteHandler.sensitiveParameters`: the route's sensitive parameters:
+  `@APISensitive()`, configured, and a parameter of an entity with
+  encrypted fields (`EntityHandler.hasEncryptedFieldsDeep`).
+- A sensitive parameter received in the URL query string of an HTTP request
+  logs a warning (once per route and parameter, never with the value): a
+  URL is kept in access logs (servers, proxies, load balancers).
+- `API-INFO`: a route's `sensitiveParameters` (`APIRouteInfo`).
+
 ## 1.40.0
 
 A minor version: encrypted entity fields (`EntityField.encrypted()`), stored
