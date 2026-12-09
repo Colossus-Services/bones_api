@@ -1,3 +1,50 @@
+## 1.41.2
+
+The hot paths of 1.40.0 (encrypted fields) and 1.41.0 (sensitive
+parameters): each check now costs a lookup, not a search, an exception or a
+re-check per call. A benchmark of a whole application (`db_users`) measured
+1.41.1 within noise of 1.39.1: these were the cases it doesn't exercise.
+
+- `DBAdapter.isEncryptedField` (called for each field condition the SQL
+  encoder encodes): the repository of a table is cached, also a miss
+  (invalidated by `EntityRepositoryProvider.registryGeneration`: a
+  repository registered or closed, a provider or adapter known or closed). A table
+  with no repository searched every known provider at each call: 2.4 us →
+  0.014 us; a local table 0.031 us → 0.011 us.
+- `DBRepositoryAdapter.fieldsEncryption` (every query, store and load),
+  while a `GenericEntityHandler` has seen no entity: no `StateError` thrown
+  and caught, nor a `createDefault` instance, at each call: 1.2 us →
+  0.008 us.
+  - `EntityHandler.knowsFields`, `encryptedFieldsIfKnown` and
+    `hasEncryptedFieldsDeepIfKnown`: never throw (`null` while unknown).
+    A handler whose inspection of an entity failed partway (e.g. a field
+    with no type) doesn't know its fields.
+  - A `GenericEntityHandler` tries to learn its fields from a
+    `createDefault` instance once, not at each check.
+- `EntityHandler.describeEntity` (the entities in the logs, e.g. each
+  commit log): a handler that doesn't know its fields yet learns them from
+  the entity described. Before, such an entity was always masked
+  (`Type#id`), with no encrypted field too. It never throws (it's used by
+  error handlers): an entity that can't be inspected is masked.
+- `EntityHandler.hasEncryptedFieldsDeep`: a referenced entity whose fields
+  aren't known yet no longer caches `true` forever (it may have encrypted
+  fields, so still `true`, but checked again until known). While unknown,
+  the references aren't traversed again until a handler is registered or
+  learns its fields (`EntityHandlerProvider.registryGeneration`).
+- `APIRouteHandler.sensitiveParameters` (an `APIServer` request reads it at
+  each call): a parameter of an entity type with no handler registered is
+  checked again only once a handler is registered
+  (`EntityHandlerProvider.registryGeneration`), not at each call (a copy and
+  a lookup per call, forever for a type that never gets one).
+- Tests: `bones_api_hot_path_test` guards each of these paths by counting
+  its work as the calls repeat (instantiators, lookups, re-checks), and
+  their behavior; `bones_api_hot_path_benchmark_test` (tag `benchmark`,
+  skipped by default) their timings, as ratios.
+- Benchmarks: `db_benchmark` and `bones_api_benchmark` measure these paths,
+  and the cost of an encrypted field itself (AES-GCM: `selectByID` ~32 us
+  vs ~5 us, an update ~43 us vs ~8 us). `db_users`: 1.41.1 vs 1.39.1 in
+  `HISTORY.md`.
+
 ## 1.41.1
 
 - `APIServer`: a `500` response's body has the error's stack trace only in

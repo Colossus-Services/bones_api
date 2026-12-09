@@ -7,6 +7,7 @@ import 'package:async_extension/async_extension.dart';
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart' show sha256, sha384, sha512;
 import 'package:logging/logging.dart' as logging;
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:meta/meta_meta.dart';
 import 'package:reflection_factory/reflection_factory.dart';
 import 'package:shared_map/shared_map.dart';
@@ -55,7 +56,7 @@ typedef APILogger = void Function(
 /// Bones API Library class.
 class BonesAPI {
   // ignore: constant_identifier_names
-  static const String VERSION = '1.41.1';
+  static const String VERSION = '1.41.2';
 
   static bool _boot = false;
 
@@ -1500,9 +1501,28 @@ abstract class APIRouteHandler<T> {
 
   /// The parameters (lowercase) of an entity type with no handler registered
   /// yet when [sensitiveParameters] was resolved (unknown if it has encrypted
-  /// fields), by entity type: checked again at each use (a lookup each)
-  /// until registered, instead of caching them as not sensitive.
+  /// fields), by entity type: checked again until registered, instead of
+  /// caching them as not sensitive.
   Map<String, Type>? _sensitiveParametersPendingCache;
+
+  /// The [EntityHandlerProvider.registryGeneration] at which
+  /// [_sensitiveParametersPendingCache] was last checked: a pending entity
+  /// type can only resolve once a handler is registered, so it's checked
+  /// again only after one is (a new generation), not at each use. Without
+  /// it, a parameter of a type that never gets a handler would cost a copy
+  /// and a lookup per call, forever (an `APIServer` request reads
+  /// [sensitiveParameters] on every call).
+  int _sensitiveParametersPendingCacheGeneration = -1;
+
+  /// How many times [_sensitiveParametersPendingCache] was checked again
+  /// (see [_sensitiveParametersPendingCacheGeneration]): for the tests that
+  /// guard it from being checked at each call.
+  int _sensitiveParametersPendingChecksCount = 0;
+
+  /// See [_sensitiveParametersPendingChecksCount].
+  @visibleForTesting
+  int get sensitiveParametersPendingChecksCount =>
+      _sensitiveParametersPendingChecksCount;
 
   /// The names (lowercase: matched ignoring case, as the parameters are
   /// read) of this route's sensitive parameters:
@@ -1521,6 +1541,13 @@ abstract class APIRouteHandler<T> {
     var pending = _sensitiveParametersPendingCache;
     if (pending == null || pending.isEmpty) return resolved;
 
+    // No handler registered since the last check: nothing can resolve.
+    if (EntityHandlerProvider.registryGeneration ==
+        _sensitiveParametersPendingCacheGeneration) {
+      return resolved;
+    }
+    ++_sensitiveParametersPendingChecksCount;
+
     // Entity parameters whose handler wasn't registered yet: checked again.
     Set<String>? added;
     for (var e in pending.entries.toList()) {
@@ -1530,6 +1557,11 @@ abstract class APIRouteHandler<T> {
       pending.remove(e.key);
       if (encrypted) (added ??= {}).add(e.key);
     }
+
+    // The generation after the check: checking a handler may make it learn
+    // its fields (`EntityHandler.knowsFields`), already reflected here.
+    _sensitiveParametersPendingCacheGeneration =
+        EntityHandlerProvider.registryGeneration;
 
     if (added != null) {
       resolved = _sensitiveParametersResolved = Set<String>.unmodifiable({
@@ -1563,6 +1595,12 @@ abstract class APIRouteHandler<T> {
       }
     }
 
+    // The pending ones are checked again only once a handler is registered
+    // after this (see `_sensitiveParametersPendingCacheGeneration`). Read
+    // after the checks above, which may make a handler learn its fields.
+    _sensitiveParametersPendingCacheGeneration =
+        EntityHandlerProvider.registryGeneration;
+
     return Set<String>.unmodifiable(names);
   }
 
@@ -1576,12 +1614,8 @@ abstract class APIRouteHandler<T> {
     );
     if (handler == null) return null;
 
-    try {
-      return handler.hasEncryptedFieldsDeep();
-    } on StateError {
-      // Its fields are not known yet: may have them.
-      return true;
-    }
+    // Its fields (or a referenced entity's) not known yet: may have them.
+    return handler.hasEncryptedFieldsDeepIfKnown() ?? true;
   }
 
   /// The sensitive parameters (lowercase) already warned about by

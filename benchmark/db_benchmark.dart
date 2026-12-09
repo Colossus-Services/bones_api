@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bones_api/bones_api.dart';
 
@@ -133,6 +134,118 @@ Future<void> main(List<String> args) async {
     () => repository.select(ConditionANY()),
   );
 
+  // -----------------------------------------------------------------------
+  // The `EntityField.encrypted()` checks (1.40.0+) on paths that every
+  // query, store and log line takes, also for entities without encrypted
+  // fields: each should cost a lookup, not a search or an exception.
+  // -----------------------------------------------------------------------
+
+  // `ConditionSQLEncoder` asks it for each field condition it encodes.
+  runner.run(
+    'DBAdapter.isEncryptedField (local table)',
+    () => adapter.isEncryptedField('bench_user', 'email'),
+  );
+
+  // A table with no repository: a lookup that misses everywhere (its
+  // parent, the known providers and the global one).
+  runner.run(
+    'DBAdapter.isEncryptedField (no repository)',
+    () => adapter.isEncryptedField('bench_nope', 'email'),
+  );
+
+  // A `GenericEntityHandler` with no `instantiatorDefault` nor
+  // `sampleEntity`: its fields are unknown until it sees an entity, as a
+  // repository that only reads (e.g. data written by another service).
+  var unknownProvider = _BenchUnknownFieldsProvider();
+  await unknownProvider.ensureInitialized();
+  var unknownRepository = unknownProvider.repository;
+  var unknownAdapter = unknownRepository.repositoryAdapter;
+
+  runner.run(
+    'DBRepositoryAdapter.fieldsEncryption [fields known]',
+    () => repository.repositoryAdapter.fieldsEncryption,
+  );
+
+  runner.run(
+    'DBRepositoryAdapter.fieldsEncryption [fields unknown]',
+    () => unknownAdapter.fieldsEncryption,
+  );
+
+  // An entity's `toString` in the logs (e.g. a transaction's commit log, at
+  // `INFO`). A handler that doesn't know its own fields learns them from the
+  // entity described (from the first call on), but not those of an entity
+  // it references: `BenchHolder` references a `BenchUnknownRef`, whose
+  // handler never sees one (masked, as it may have encrypted fields).
+  GenericEntityHandler<BenchUnknownRef>(
+    instantiatorFromMap: (m) => BenchUnknownRef(m['id'] as int?, ''),
+  );
+  var holderHandler = GenericEntityHandler<BenchHolder>(
+    instantiatorDefault: BenchHolder.new,
+  );
+  var holder = BenchHolder(id: 1);
+  runner.run(
+    'EntityHandler.describeEntity [fields known]',
+    () => benchUserEntityHandler.describeEntity(entity),
+  );
+  runner.run(
+    'EntityHandler.describeEntity [referenced fields unknown]',
+    () => holderHandler.describeEntity(holder),
+  );
+
+  // (A select can't run without the entity's fields: see
+  // `DBEntityRepository.hasReferencedEntities`.)
+  await runner.runAsync(
+    'repository.count (empty table) [fields unknown]',
+    () => unknownRepository.count(),
+  );
+
+  // -----------------------------------------------------------------------
+  // The cost of an encrypted field itself (AES-GCM), vs the same operation
+  // on an entity without one.
+  // -----------------------------------------------------------------------
+
+  var cipherBefore = EntityFieldCipher.global;
+  EntityFieldCipher.global = EntityFieldCipherAESGCM(
+    keys: {'k1': Uint8List.fromList(List.generate(32, (i) => i))},
+    currentKeyId: 'k1',
+  );
+
+  var secretProvider = _BenchSecretProvider();
+  await secretProvider.ensureInitialized();
+  var secretRepository = secretProvider.repository;
+
+  var secretID = await secretRepository.store(
+    BenchSecret('joe', 'a secret value of a typical length'),
+  );
+
+  await runner.runAsync(
+    'repository.selectByID [plain]',
+    () => repository.selectByID(7),
+  );
+
+  await runner.runAsync(
+    'repository.selectByID [encrypted field]',
+    () => secretRepository.selectByID(secretID),
+  );
+
+  var storedUser = (await repository.selectByID(7))!;
+  var storedSecret = (await secretRepository.selectByID(secretID))!;
+  var updates = 0;
+
+  // An update of one changed field: encrypted (a new nonce) when it's the
+  // encrypted one.
+  await runner.runAsync('repository.store (update) [plain]', () {
+    storedUser.name = 'user7-${++updates}';
+    return repository.store(storedUser);
+  });
+
+  await runner.runAsync('repository.store (update) [encrypted field]', () {
+    storedSecret.secret = 'a secret value ${++updates}';
+    return secretRepository.store(storedSecret);
+  });
+
+  EntityFieldCipher.global = cipherBefore;
+
   runner.report(baseline: _baseline);
 
   if (args.contains('--emit-baseline')) {
@@ -144,6 +257,8 @@ Future<void> main(List<String> args) async {
   }
 
   provider.close();
+  unknownProvider.close();
+  secretProvider.close();
   exit(0);
 }
 
@@ -231,6 +346,193 @@ class BenchUser extends Entity {
 
   @override
   int get hashCode => id.hashCode;
+}
+
+/// An entity whose [GenericEntityHandler] never knows its fields (no
+/// `instantiatorDefault` nor `sampleEntity`), in [_BenchUnknownFieldsProvider].
+class BenchUnknown extends Entity {
+  int? id;
+  String name;
+
+  BenchUnknown(this.id, this.name);
+
+  @override
+  String get idFieldName => 'id';
+
+  @override
+  List<String> get fieldsNames => const <String>['id', 'name'];
+
+  @override
+  V? getField<V>(String key) => switch (key) {
+    'id' => id as V?,
+    'name' => name as V?,
+    _ => null,
+  };
+
+  @override
+  TypeInfo? getFieldType(String key) => switch (key) {
+    'id' => TypeInfo.tInt,
+    'name' => TypeInfo.tString,
+    _ => null,
+  };
+
+  @override
+  void setField<V>(String key, V? value) {
+    switch (key) {
+      case 'id':
+        id = value as int?;
+      case 'name':
+        name = (value as String?) ?? '';
+    }
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+}
+
+/// A [BenchUnknown] of another type, for a handler of its own: referenced by
+/// [BenchHolder].
+class BenchUnknownRef extends BenchUnknown {
+  BenchUnknownRef(super.id, super.name);
+}
+
+/// An entity referencing a [BenchUnknownRef] (whose fields stay unknown).
+class BenchHolder extends Entity {
+  int? id;
+  BenchUnknownRef? ref;
+
+  BenchHolder({this.id});
+
+  @override
+  String get idFieldName => 'id';
+
+  @override
+  List<String> get fieldsNames => const <String>['id', 'ref'];
+
+  @override
+  V? getField<V>(String key) => switch (key) {
+    'id' => id as V?,
+    'ref' => ref as V?,
+    _ => null,
+  };
+
+  @override
+  TypeInfo? getFieldType(String key) => switch (key) {
+    'id' => TypeInfo.tInt,
+    'ref' => TypeInfo.fromType(BenchUnknownRef),
+    _ => null,
+  };
+
+  @override
+  void setField<V>(String key, V? value) {
+    switch (key) {
+      case 'id':
+        id = value as int?;
+      case 'ref':
+        ref = value as BenchUnknownRef?;
+    }
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'ref': ref?.toJson()};
+}
+
+/// A read-only repository of [BenchUnknown], whose handler has seen no
+/// entity: an object adapter, as a SQL one needs the fields to generate its
+/// table.
+class _BenchUnknownFieldsProvider extends EntityRepositoryProvider {
+  late final DBEntityRepository<BenchUnknown> repository;
+
+  _BenchUnknownFieldsProvider() {
+    var adapter = DBObjectMemoryAdapter(parentRepositoryProvider: this);
+    repository = DBEntityRepository<BenchUnknown>(
+      adapter,
+      'bench_unknown',
+      GenericEntityHandler<BenchUnknown>(
+        instantiatorFromMap: (m) =>
+            BenchUnknown(m['id'] as int?, m['name'] as String? ?? ''),
+      ),
+    );
+  }
+}
+
+/// An entity with an encrypted field ([secret]).
+class BenchSecret extends Entity {
+  int? id;
+  String name;
+  String? secret;
+
+  BenchSecret(this.name, this.secret, {this.id});
+
+  BenchSecret.empty() : this('', null);
+
+  @override
+  String get idFieldName => 'id';
+
+  @override
+  List<String> get fieldsNames => const <String>['id', 'name', 'secret'];
+
+  @override
+  V? getField<V>(String key) => switch (key) {
+    'id' => id as V?,
+    'name' => name as V?,
+    'secret' => secret as V?,
+    _ => null,
+  };
+
+  @override
+  TypeInfo? getFieldType(String key) => switch (key) {
+    'id' => TypeInfo.tInt,
+    'name' || 'secret' => TypeInfo.tString,
+    _ => null,
+  };
+
+  @override
+  List<EntityAnnotation>? getFieldEntityAnnotations(String key) =>
+      key == 'secret' ? const [EntityField.encrypted()] : null;
+
+  @override
+  void setField<V>(String key, V? value) {
+    switch (key) {
+      case 'id':
+        id = value as int?;
+      case 'name':
+        name = (value as String?) ?? '';
+      case 'secret':
+        secret = value as String?;
+    }
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'secret': secret};
+}
+
+class _BenchSecretProvider extends DBSQLEntityRepositoryProvider {
+  late final DBSQLEntityRepository<BenchSecret> repository;
+
+  @override
+  Map<String, dynamic> get adapterConfig => {'sql.memory': {}};
+
+  @override
+  FutureOr<DBSQLAdapter> buildAdapter() =>
+      DBSQLMemoryAdapter(parentRepositoryProvider: this);
+
+  @override
+  List<DBSQLEntityRepository> buildRepositories(DBSQLAdapter adapter) => [
+    repository = DBSQLEntityRepository<BenchSecret>(
+      adapter,
+      'bench_secret',
+      GenericEntityHandler<BenchSecret>(
+        instantiatorDefault: BenchSecret.empty,
+        instantiatorFromMap: (m) => BenchSecret(
+          m['name'] as String? ?? '',
+          m['secret'] as String?,
+          id: m['id'] as int?,
+        ),
+        sampleEntity: BenchSecret.empty(),
+      ),
+    ),
+  ];
 }
 
 class _BenchProvider extends DBSQLEntityRepositoryProvider {

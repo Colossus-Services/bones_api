@@ -29,4 +29,10 @@ tags:
   # Tests that depends on `build` framework:
   build:
     timeout: 180s
+  # Timing guards of the hot paths (`bones_api_hot_path_benchmark_test`):
+  # skipped by default, as timings need an idle machine. Run them alone:
+  # `dart test -t benchmark --run-skipped`.
+  benchmark:
+    skip: "Timing guards: run alone with `dart test -t benchmark --run-skipped`"
+    timeout: 300s
 

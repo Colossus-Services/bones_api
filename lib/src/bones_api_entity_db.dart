@@ -358,6 +358,10 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
     // ignore: discarded_futures
     clearPool();
 
+    // Its repositories are no longer found through it (also by the caches
+    // of other adapters: `isEncryptedField`).
+    EntityRepositoryProvider.notifyRegistryChanged();
+
     _onCloseController.add(this);
 
     return true;
@@ -976,6 +980,8 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
       _entityRepositoriesByDBTableName[entityRepository.tableName] =
           entityRepository;
     }
+
+    EntityRepositoryProvider.notifyRegistryChanged();
   }
 
   @override
@@ -1013,14 +1019,66 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
 
   @override
   bool isEncryptedField(String entityOrTableName, String field) {
-    var entityRepository = getEntityRepository(
-      name: entityOrTableName,
-      tableName: entityOrTableName,
-    );
-    if (entityRepository is! DBEntityRepository) return false;
+    var entityRepository = _encryptedFieldRepository(entityOrTableName);
+    if (entityRepository == null) return false;
 
     var fieldsEncryption = entityRepository.repositoryAdapter.fieldsEncryption;
     return fieldsEncryption?.encryptedFieldOf(field) != null;
+  }
+
+  /// Cache of [_encryptedFieldRepository]: the [DBEntityRepository] of each
+  /// entity or table name, or `null` for a name with none (also cached: a
+  /// miss searches every known provider). Valid for
+  /// [_encryptedFieldRepositoriesCacheGeneration].
+  final Map<String, DBEntityRepository?> _encryptedFieldRepositoriesCache =
+      <String, DBEntityRepository?>{};
+
+  /// The [EntityRepositoryProvider.registryGeneration] of
+  /// [_encryptedFieldRepositoriesCache]: cleared when it changes (a
+  /// repository registered or closed, a provider known or closed).
+  int _encryptedFieldRepositoriesCacheGeneration = -1;
+
+  /// The [DBEntityRepository] of [entityOrTableName] (as
+  /// [getEntityRepository] by `name` or `tableName`), for
+  /// [isEncryptedField], which `ConditionSQLEncoder` calls for every field
+  /// condition it encodes (the SQL isn't cached): one map lookup, instead of
+  /// a [getEntityRepository] at each call (closures and name
+  /// simplifications; for a miss, a search of every known provider).
+  DBEntityRepository? _encryptedFieldRepository(String entityOrTableName) {
+    if (isClosed) return null;
+
+    var cache = _encryptedFieldRepositoriesCache;
+
+    var generation = EntityRepositoryProvider.registryGeneration;
+    if (generation != _encryptedFieldRepositoriesCacheGeneration) {
+      cache.clear();
+      _encryptedFieldRepositoriesCacheGeneration = generation;
+    }
+
+    var entityRepository = cache[entityOrTableName];
+    if (entityRepository != null) {
+      // Closing it, or its provider (e.g. another adapter), changes the
+      // generation: checked anyway, as a lookup skips them.
+      if (!entityRepository.isClosed && !entityRepository.provider.isClosed) {
+        return entityRepository;
+      }
+    } else if (cache.containsKey(entityOrTableName)) {
+      return null;
+    }
+
+    var found = getEntityRepository(
+      name: entityOrTableName,
+      tableName: entityOrTableName,
+    );
+    entityRepository = found is DBEntityRepository ? found : null;
+
+    // The lookup itself may change the generation (e.g. a provider
+    // initializing): cached only for the generation it ran at.
+    if (EntityRepositoryProvider.registryGeneration == generation) {
+      cache[entityOrTableName] = entityRepository;
+    }
+
+    return entityRepository;
   }
 
   /// This adapter's own repository (not the parent's or known providers').
@@ -1125,7 +1183,9 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
 
   @override
   void notifyKnownEntityRepositoryProvider(EntityRepositoryProvider provider) {
-    _knownEntityRepositoryProviders.add(provider);
+    if (_knownEntityRepositoryProviders.add(provider)) {
+      EntityRepositoryProvider.notifyRegistryChanged();
+    }
   }
 
   @override
@@ -1369,26 +1429,27 @@ class DBRepositoryAdapter<O> with Initializable {
   /// Resolved once the entity's fields are known. Until then (no
   /// [EntityHandler] set, or a `GenericEntityHandler` with no entity seen
   /// yet: no `sampleEntity`) it's `null` and not cached. A store always knows
-  /// them (the entity's fields are read before [doInsert]/[doUpdate]). A load
-  /// before any entity was seen can't decrypt: a `GenericEntityHandler` of
-  /// an entity with encrypted fields needs a `sampleEntity`.
+  /// them (the entity's fields are read before [doInsert]/[doUpdate]). A
+  /// select needs them anyway (`DBEntityRepository.hasReferencedEntities`):
+  /// a `GenericEntityHandler` of an entity that is loaded before any is seen
+  /// needs a `sampleEntity`.
+  ///
+  /// Called by every query (`DBAdapter.isEncryptedField`), store and load:
+  /// while the fields are unknown, checking them is a field read
+  /// ([EntityHandler.encryptedFieldsIfKnown]), not a thrown [StateError].
   DBEntityFieldsEncryption? get fieldsEncryption {
     if (_fieldsEncryptionIsResolved) return _fieldsEncryptionResolved;
 
     var entityHandler = _entityHandler;
     if (entityHandler == null) return null;
 
-    DBEntityFieldsEncryption? fieldsEncryption;
-    try {
-      fieldsEncryption = DBEntityFieldsEncryption.forEntity(
-        tableName,
-        entityHandler,
-      );
-    } on StateError {
-      // The entity's fields are not known yet (a `GenericEntityHandler`
-      // that has seen no entity): resolved at a later call.
-      return null;
-    }
+    // The entity's fields not known yet: resolved at a later call.
+    var encryptedFields = entityHandler.encryptedFieldsIfKnown();
+    if (encryptedFields == null) return null;
+
+    var fieldsEncryption = encryptedFields.isEmpty
+        ? null
+        : DBEntityFieldsEncryption(tableName, encryptedFields);
 
     _fieldsEncryptionResolved = fieldsEncryption;
     _fieldsEncryptionIsResolved = true;
