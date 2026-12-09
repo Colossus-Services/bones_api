@@ -1,10 +1,10 @@
 ## 1.41.1
 
 - `APIServer`: a `500` response's body has the error's stack trace only in
-  development (`APIServer.sendsStackTraces`: the server's `development` or
-  its `APIRoot`'s `APIConfig.development`). Otherwise only the error's
-  message: the stack trace stays in the server's log (`SEVERE`). Before, it
-  was always sent to the client, exposing the server's code and paths.
+  development (`APIServer.sendsStackTraces`: its `APIRoot`'s
+  `APIConfig.development`). Otherwise only the error's message: the stack
+  trace stays in the server's log (`SEVERE`). Before, it was always sent to
+  the client, exposing the server's code and paths.
   - Also a request failing before its `APIRequest` is built (`ERROR
     processing request`).
   - An error that's a JSON value (e.g. a `Map`) stays decodable by the
@@ -13,6 +13,8 @@
   `ERROR: <error>` as its error (before, `ERROR: <error>\n<stack trace>`):
   its stack trace is in its `stackTrace` (and the log). Same for a failing
   `Future` payload.
+- `APIDBModule`: its HTML pages show an error's stack trace only in
+  development (a page reached with `onlyOnDevelopment: false`).
 
 ## 1.41.0
 

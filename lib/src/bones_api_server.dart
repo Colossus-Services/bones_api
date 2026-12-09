@@ -1592,11 +1592,14 @@ abstract class _APIServerBase extends APIServerConfig {
   final APIRoot apiRoot;
 
   /// If a `500` response's body has the error's stack trace: only in
-  /// development (this server's [development], or its [apiRoot]'s
-  /// `APIConfig.development`). Otherwise only the error's message: the
-  /// stack trace is in the server's log (`SEVERE`), not sent to the client
-  /// (it exposes the server's code and paths).
-  bool get sendsStackTraces => development || apiRoot.apiConfig.development;
+  /// development (its [apiRoot]'s `APIConfig.development`, also in a
+  /// worker's copy). Otherwise only the error's message: the stack trace is
+  /// in the server's log (`SEVERE`), not sent to the client (it exposes the
+  /// server's code and paths).
+  ///
+  /// Not by this server's [development]: no `APIServer` constructor sets it
+  /// (`APIServerConfig.fromArgs`' `--development` doesn't reach it).
+  bool get sendsStackTraces => apiRoot.apiConfig.development;
 
   _APIServerBase(
     this.apiRoot, {
