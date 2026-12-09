@@ -145,11 +145,17 @@ class EntityIndex extends EntityAnnotation {
 /// - `maximum`: defines the maximum value or maximum size of the field.
 /// - `regexp`: defines the [RegExp] pattern of the field.
 /// - `validator`: defines a validation [Function] for the field.
+/// - `encrypted`: the field is stored encrypted: a `String` field, encrypted
+///   by the registered `EntityFieldCipher` when stored, and decrypted when
+///   loaded (the entity always holds the plain value). It can't be `unique`,
+///   `indexed` or queried: each encryption gives a different value (random
+///   nonce). See `EntityFieldCipher`.
 @Target({TargetKind.field, TargetKind.getter})
 class EntityField extends EntityAnnotation {
   final bool _hidden;
   final bool _unique;
   final bool _indexed;
+  final bool _encrypted;
   final num? minimum;
   final num? maximum;
   final String? regexp;
@@ -159,11 +165,15 @@ class EntityField extends EntityAnnotation {
     this._hidden = false,
     this._unique = false,
     this._indexed = false,
+    this._encrypted = false,
     this.minimum,
     this.maximum,
     this.validator,
     this.regexp,
-  });
+  }) : assert(
+         !_encrypted || (!_unique && !_indexed),
+         "An `encrypted` field can't be `unique` or `indexed`",
+       );
 
   const EntityField.visible() : this(hidden: false);
 
@@ -172,6 +182,9 @@ class EntityField extends EntityAnnotation {
   const EntityField.unique() : this(unique: true);
 
   const EntityField.indexed() : this(indexed: true);
+
+  /// A field stored encrypted (see [isEncrypted]).
+  const EntityField.encrypted() : this(encrypted: true);
 
   const EntityField.minimum(int minimum) : this(minimum: minimum);
 
@@ -197,12 +210,46 @@ class EntityField extends EntityAnnotation {
   /// Returns `true` if the annotated field should be indexed.
   bool get isIndexed => _indexed;
 
+  /// Returns `true` if the annotated field is stored encrypted: by the
+  /// registered `EntityFieldCipher` (`EntityFieldCipher.global`), when the
+  /// entity is stored by a `DBEntityRepository`, and decrypted when loaded.
+  bool get isEncrypted => _encrypted;
+
   /// Returns `true` if [value] is valid for this [EntityField] configuration.
   bool isValidValue(Object? value, {String? fieldName}) =>
       validateValue(value, fieldName: fieldName) == null;
 
+  /// The [EntityFieldInvalid.value] of an invalid [isEncrypted] field: its
+  /// value is a secret, and the error's message is logged.
+  static const String encryptedValueMask = '<encrypted>';
+
   /// Returns a [EntityFieldInvalid] if [value] is invalid for this [EntityField] configuration.
+  /// - An [isEncrypted] field's value is masked ([encryptedValueMask]).
   EntityFieldInvalid? validateValue(
+    Object? value, {
+    String? fieldName,
+    Type? entityType,
+  }) {
+    var invalid = _validateValueImpl(
+      value,
+      fieldName: fieldName,
+      entityType: entityType,
+    );
+
+    if (invalid != null && _encrypted) {
+      return EntityFieldInvalid(
+        invalid.reason,
+        encryptedValueMask,
+        fieldName: invalid.fieldName,
+        entityType: invalid.entityType,
+      );
+    }
+
+    return invalid;
+  }
+
+  /// The validation of [validateValue] (its value not masked).
+  EntityFieldInvalid? _validateValueImpl(
     Object? value, {
     String? fieldName,
     Type? entityType,
@@ -327,6 +374,10 @@ extension IterableEntityAnnotationExtension on Iterable<EntityAnnotation> {
   bool get hasHidden => entityFieldsIterable.hasHidden;
 
   bool get hasVisible => entityFieldsIterable.hasVisible;
+
+  List<EntityField> get encrypted => entityFieldsIterable.encrypted;
+
+  bool get hasEncrypted => entityFieldsIterable.hasEncrypted;
 }
 
 extension IterableEntityFieldExtension on Iterable<EntityField> {
@@ -349,6 +400,10 @@ extension IterableEntityFieldExtension on Iterable<EntityField> {
   bool get hasHidden => any((e) => e.isHidden);
 
   bool get hasVisible => any((e) => e.isVisible);
+
+  List<EntityField> get encrypted => where((e) => e.isEncrypted).toList();
+
+  bool get hasEncrypted => any((e) => e.isEncrypted);
 }
 
 /// An entity field validation error.
@@ -427,7 +482,13 @@ class EntityFieldInvalid extends Error implements RecursiveToString {
   );
 
   String get message {
-    var msg = 'reason: $reason ; value: <${value?.toString().truncate(100)}>';
+    // A sub-entity value (`subEntityErrors`) is described masked if it has
+    // (or references) encrypted fields (`EntityHandler.describeEntity`): its
+    // `toString` may show their plain values.
+    var valueStr = value is String || value is num || value is bool
+        ? '$value'
+        : EntityHandler.describeEntityOf(value);
+    var msg = 'reason: $reason ; value: <${valueStr.truncate(100)}>';
 
     var subEntityErrors = this.subEntityErrors;
     if (subEntityErrors != null && subEntityErrors.isNotEmpty) {

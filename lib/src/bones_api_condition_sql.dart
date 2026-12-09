@@ -775,6 +775,73 @@ class ConditionSQLEncoder extends ConditionEncoder {
     }
   }
 
+  /// Throws an [EncryptedFieldConditionError] if [c] is on an encrypted field
+  /// (`EntityField.encrypted()`) of [tableName] and isn't
+  /// [_isEncryptedFieldConditionAllowed]. Used by [keyFieldToSQL] and
+  /// [keyFieldReferenceToSQL] (the final field of a reference path).
+  ///
+  /// The condition is not in the error: it may have a literal (secret) value.
+  void _checkEncryptedFieldCondition(
+    SchemeProvider schemeProvider,
+    String tableName,
+    String fieldName,
+    KeyCondition<dynamic, dynamic> c,
+    EncodingContext context,
+  ) {
+    if (!schemeProvider.isEncryptedField(tableName, fieldName)) return;
+    if (_isEncryptedFieldConditionAllowed(c, context)) return;
+
+    throw EncryptedFieldConditionError(
+      "Can't query the encrypted field `$fieldName` "
+      "(`EntityField.encrypted()`) of `$tableName`: only by `null` or `''` "
+      "(`==`, `!=`, `=~`, `!~`)",
+    );
+  }
+
+  /// If [c] can query an encrypted field: an equality (`==`, `!=`, `=~`,
+  /// `!~`) whose values are all `null` or `''`.
+  ///
+  /// An encrypted field's stored values are all different, even for the
+  /// same value (random nonce), so a condition on a value would never match.
+  /// But `null` and `''` are never encrypted (stored as is: see
+  /// `DBEntityFieldsEncryption.encryptFields`), so an equality on them
+  /// matches the stored rows. It reveals nothing new: a `NULL` or empty
+  /// column is visible in the table anyway.
+  ///
+  /// The parameters' values are resolved from the [context] (known when the
+  /// SQL is encoded, as for [_isNullParameterSet]).
+  bool _isEncryptedFieldConditionAllowed(
+    KeyCondition<dynamic, dynamic> c,
+    EncodingContext context,
+  ) {
+    if (c is! KeyConditionEQ &&
+        c is! KeyConditionNotEQ &&
+        c is! KeyConditionINBase) {
+      return false;
+    }
+
+    bool isNullOrEmpty(Object? v) {
+      if (v is ConditionParameter) v = context.parameterValue(v);
+      return v == null || (v is String && v.isEmpty);
+    }
+
+    var value = c.value;
+
+    if (c is KeyConditionINBase) {
+      // A list of values (or parameters), or a single parameter whose value
+      // is the list (`x =~ ?`).
+      if (value is ConditionParameter) value = context.parameterValue(value);
+      if (value is! Iterable) return isNullOrEmpty(value);
+      return value.every((e) {
+        if (e is ConditionParameter) e = context.parameterValue(e);
+        if (e is Iterable) return e.every(isNullOrEmpty);
+        return isNullOrEmpty(e);
+      });
+    }
+
+    return isNullOrEmpty(value);
+  }
+
   FutureOr<MapEntry<Type, String>> keyFieldToSQL(
     KeyCondition<dynamic, dynamic> c,
     EncodingContext context,
@@ -792,6 +859,14 @@ class ConditionSQLEncoder extends ConditionEncoder {
 
     var keys = c.keys;
     var key0 = keys.first as ConditionKeyField;
+
+    _checkEncryptedFieldCondition(
+      schemeProvider,
+      tableName,
+      key0.name,
+      c,
+      context,
+    );
 
     return _requireTableScheme(tableName).resolveMapped((tableScheme) {
       var fieldName = key0.name;
@@ -975,11 +1050,23 @@ class ConditionSQLEncoder extends ConditionEncoder {
       required String sourceTable,
     }) {
       if (index == keys.length - 1) {
+        var key = getKey(index);
+
+        // A referenced entity's encrypted field (e.g. `card.secret`): the
+        // same rule as in `keyFieldToSQL`.
+        _checkEncryptedFieldCondition(
+          schemeProvider,
+          sourceTable,
+          key.name,
+          c,
+          context,
+        );
+
         return _resolveFinalField(
           schemeProvider: schemeProvider,
           context: context,
           targetTable: sourceTable,
-          key: getKey(index),
+          key: key,
         );
       }
 

@@ -18,6 +18,7 @@ import 'bones_api_cron.dart';
 import 'bones_api_cron_scheduler.dart';
 import 'bones_api_cron_store.dart';
 import 'bones_api_entity.dart';
+import 'bones_api_entity_cipher.dart';
 import 'bones_api_entity_rules.dart';
 import 'bones_api_error_zone.dart';
 import 'bones_api_initializable.dart';
@@ -52,7 +53,7 @@ typedef APILogger = void Function(
 /// Bones API Library class.
 class BonesAPI {
   // ignore: constant_identifier_names
-  static const String VERSION = '1.39.1';
+  static const String VERSION = '1.40.0';
 
   static bool _boot = false;
 
@@ -277,6 +278,121 @@ abstract class APIRoot with Initializable, Closable {
 
     boot();
     _setupLogger();
+    _setupEntityFieldCipher();
+  }
+
+  /// Registers the [EntityFieldCipher.global] of the `EntityField.encrypted()`
+  /// fields from the [apiConfig] key `entity_field_encryption`
+  /// ([EntityFieldCipherAESGCM.fromConfig]). Called by [_setupInstance] (the
+  /// constructor), and in another `Isolate` with a copy of this root (e.g. an
+  /// `APIServer` worker) by [initializeIsolateCopy]: the registry is static,
+  /// per `Isolate`, and a copy doesn't run the constructor.
+  /// - Without the key, the registered cipher (if any) is kept: checked by
+  ///   [_checkEntityFieldsEncryption].
+  /// - Throws an [ArgumentError] for an invalid configuration.
+  void _setupEntityFieldCipher() {
+    var config = apiConfig.get(EntityFieldCipherAESGCM.configKey);
+    if (config == null) return;
+
+    if (config is! Map) {
+      throw ArgumentError(
+        'Invalid `${EntityFieldCipherAESGCM.configKey}` config: not a map',
+      );
+    }
+
+    EntityFieldCipher.global = EntityFieldCipherAESGCM.fromConfig(config);
+  }
+
+  /// In development ([APIConfig.development]) without a cipher: sets
+  /// [EntityFieldCipher.allowPlainStorage] (the encrypted fields stored plain,
+  /// with warnings), for every repository. Called by
+  /// [_checkEntityFieldsEncryption] (at [initialize]) and, in another
+  /// `Isolate` with a copy of this root, by [initializeIsolateCopy]: not by
+  /// the constructor (a root only constructed doesn't change it).
+  void _allowPlainStorageInDevelopment() {
+    if (EntityFieldCipher.global == null && apiConfig.development) {
+      EntityFieldCipher.allowPlainStorage = true;
+    }
+  }
+
+  /// The [EntityRepositoryProvider]s loaded by [initializeDependencies]
+  /// ([loadEntityRepositoryProviders]): their repositories are checked by
+  /// [_checkEntityFieldsEncryption] at [initialize], which then clears it:
+  /// a repository isn't sendable, and this root is copied to the
+  /// `APIServer` workers' `Isolate`s ([prepareForIsolateCopy]).
+  List<EntityRepositoryProvider>? _entityRepositoryProvidersResolved;
+
+  /// Checks that the `EntityField.encrypted()` fields of the repositories of
+  /// this API can be encrypted (an [EntityFieldCipher.global]). Without a
+  /// cipher, in development ([APIConfig.development]) a warning is logged and
+  /// [EntityFieldCipher.allowPlainStorage] is set (their values are stored
+  /// NOT encrypted); otherwise it throws a [StateError] (the API doesn't
+  /// start). Both explain how to configure it.
+  ///
+  /// A repository whose entity's fields are not known yet (a
+  /// `GenericEntityHandler` that has seen no entity) can't be checked: it's
+  /// skipped. Storing its encrypted fields still fails without a cipher
+  /// (outside development), see `DBEntityFieldsEncryption.encryptFields`.
+  void _checkEntityFieldsEncryption() {
+    // Only needed here (and not sendable): see the field.
+    var providers = _entityRepositoryProvidersResolved;
+    _entityRepositoryProvidersResolved = null;
+
+    if (EntityFieldCipher.global != null) return;
+
+    // In development without a key: stored plain (with warnings), for every
+    // repository (also those not checked below).
+    _allowPlainStorageInDevelopment();
+
+    if (providers == null || providers.isEmpty) return;
+
+    var traversed = <EntityRepositoryProvider>{};
+    var repositories = <Type, EntityRepository>{};
+    for (var p in providers) {
+      p.allRepositories(
+        allRepositories: repositories,
+        traversedProviders: traversed,
+      );
+    }
+
+    var encryptedFields = <String>[];
+    for (var r in repositories.values) {
+      Set<String> fields;
+      try {
+        fields = r.entityHandler.encryptedFields();
+      } on StateError {
+        // The entity's fields are not known yet: not checked.
+        continue;
+      }
+      encryptedFields.addAll(fields.map((f) => '${r.name}.$f'));
+    }
+    if (encryptedFields.isEmpty) return;
+
+    var configKey = EntityFieldCipherAESGCM.configKey;
+    var instructions =
+        'No `EntityFieldCipher` to encrypt the fields '
+        '(`EntityField.encrypted()`): ${encryptedFields.join(', ')}.\n'
+        'Add to the API config (a base64 key of 32 random bytes, generated '
+        'with `openssl rand -base64 32`):\n'
+        '\n'
+        '  $configKey:\n'
+        '    current: k1\n'
+        '    keys:\n'
+        '      k1: <base64 key>\n'
+        '\n'
+        'Keep a backup of the key: the values it encrypted can\'t be read '
+        'without it. To rotate it, add a new key and make it `current` '
+        '(keep the old one to read the values it encrypted).';
+
+    if (apiConfig.development) {
+      _log.warning(
+        '[DEVELOPMENT] $instructions\n'
+        'Development mode: these fields will be stored NOT ENCRYPTED.',
+      );
+    } else {
+      _log.severe(instructions);
+      throw StateError(instructions);
+    }
   }
 
   void _setupLogger() {
@@ -344,7 +460,9 @@ abstract class APIRoot with Initializable, Closable {
     _setupInstance();
 
     var lAsync1 = loadEntityProviders();
-    var lAsync2 = loadEntityRepositoryProviders();
+    var lAsync2 = loadEntityRepositoryProviders().resolveMapped(
+      (providers) => _entityRepositoryProvidersResolved = providers,
+    );
     var lAsync3 = loadDependencies();
 
     var lAsyncAll = [lAsync1, lAsync2, lAsync3];
@@ -359,11 +477,15 @@ abstract class APIRoot with Initializable, Closable {
   FutureOr<List<Initializable>> loadDependencies() => <Initializable>[];
 
   @override
-  FutureOr<InitializationResult> initialize() =>
-      _ensureReady().resolveMapped((result) {
-        if (result.ok) _scheduleCronSchedulerStart();
-        return result;
-      });
+  FutureOr<InitializationResult> initialize() {
+    // After the dependencies (the repositories) are initialized.
+    _checkEntityFieldsEncryption();
+
+    return _ensureReady().resolveMapped((result) {
+      if (result.ok) _scheduleCronSchedulerStart();
+      return result;
+    });
+  }
 
   Completer<APICronScheduler?>? _cronSchedulerReady;
 
@@ -850,6 +972,13 @@ abstract class APIRoot with Initializable, Closable {
         _currentAPIRequestWhileCopied[this] == null) {
       _currentAPIRequest = ZoneField(Zone.current);
     }
+
+    // The static (per `Isolate`) `EntityFieldCipher` registry: set here, not
+    // only at the first `call` (`_setupInstance` is idempotent). The copy is
+    // of an initialized root: also its development plain storage.
+    _setupInstance();
+    _allowPlainStorageInDevelopment();
+
     _initializeInternals();
   }
 

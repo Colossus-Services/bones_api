@@ -1007,6 +1007,13 @@ abstract class SchemeProvider {
     });
   }
 
+  /// Returns `true` if [field] of the entity or table [entityOrTableName] is
+  /// stored encrypted (`EntityField.encrypted()`): a query condition on it can
+  /// only test `null` or `''` (each encryption of a value is different). Used
+  /// by `ConditionSQLEncoder.keyFieldToSQL` and `keyFieldReferenceToSQL`.
+  /// Default: `false` (overridden by `DBAdapter`).
+  bool isEncryptedField(String entityOrTableName, String field) => false;
+
   /// Returns the [type] for the [field] at [tableName] or by [entityName].
   FutureOr<TypeInfo?> getFieldType(
     String field, {
@@ -2097,4 +2104,13 @@ class ConditionEncodingError extends Error {
 
   @override
   String toString() => "Encoding error: $message";
+}
+
+/// A [ConditionEncodingError] of a condition on an encrypted field
+/// (`EntityField.encrypted()`) that isn't allowed (only by `null` or `''`).
+///
+/// Its message never has the condition (it may have a secret value), and
+/// the repositories don't log the condition or its parameters for it.
+class EncryptedFieldConditionError extends ConditionEncodingError {
+  EncryptedFieldConditionError(super.message);
 }

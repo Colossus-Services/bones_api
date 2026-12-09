@@ -1,6 +1,6 @@
 name: bones_api
 description: Bones_API - A powerful API backend framework for Dart. It comes with a built-in HTTP Server, route handler, entity handler, SQL translator, and DB adapters.
-version: 1.39.1
+version: 1.40.0
 homepage: https://github.com/Colossus-Services/bones_api
 
 environment:
@@ -45,6 +45,7 @@ dependencies:
   gcloud: ^0.9.0
   yaml: ^3.1.4
   crypto: ^3.0.8
+  pointycastle: ^4.0.0
   path: ^1.9.1
   archive: ^4.7.1
   stream_channel: ^2.1.4

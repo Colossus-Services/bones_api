@@ -688,6 +688,117 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
                 ),
           );
 
+  /// Cache of [encryptedFields]: built once from [fieldsEntityAnnotations].
+  Set<String>? _encryptedFields;
+
+  /// The names of the fields annotated with `EntityField.encrypted()`
+  /// (stored encrypted by a `DBEntityRepository`: see `EntityFieldCipher`).
+  Set<String> encryptedFields() => _encryptedFields ??= Set.unmodifiable(
+    fieldsEntityAnnotations().entries
+        .where((e) => e.value.hasEncrypted)
+        .map((e) => e.key),
+  );
+
+  /// Cache of [hasEncryptedFieldsDeep]: resolved once (fixed fields and
+  /// types), only when known (not cached while it throws).
+  bool? _hasEncryptedFieldsDeepResolved;
+
+  /// If this entity, or an entity it references (a field of an entity type,
+  /// a `List` of one or an `EntityReference`, transitively), has
+  /// [encryptedFields]: its `toString` (often its JSON, with the referenced
+  /// entities) may show their plain values. See [describeEntity].
+  ///
+  /// Throws a [StateError] if this entity's fields are not known yet (a
+  /// `GenericEntityHandler` with no entity seen).
+  bool hasEncryptedFieldsDeep() =>
+      _hasEncryptedFieldsDeepResolved ??= _hasEncryptedFieldsDeepImpl({});
+
+  /// [hasEncryptedFieldsDeep] of this entity, skipping the [traversed] types
+  /// (a cycle of references): only the top call caches its result.
+  bool _hasEncryptedFieldsDeepImpl(Set<Type> traversed) {
+    if (!traversed.add(type)) return false;
+    if (encryptedFields().isNotEmpty) return true;
+
+    for (var fieldType in fieldsTypes().values) {
+      var entityType = fieldType.entityType;
+      if (entityType == null) continue;
+
+      var handler = getEntityHandler(type: entityType);
+      if (handler == null) continue;
+
+      try {
+        if (handler._hasEncryptedFieldsDeepImpl(traversed)) return true;
+      } on StateError {
+        // A referenced entity's fields not known yet: may have them.
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /// A description of [o] safe for logs and errors: its `toString`, unless
+  /// it has (or references) encrypted fields ([hasEncryptedFieldsDeep]), or
+  /// they can't be known yet: then only its type and ID (`Type#id`), since an
+  /// entity's `toString` (often its JSON) may show their plain values. Used
+  /// by the transactions' and repositories' logs, the operations' and
+  /// `EntityFieldInvalid`'s `toString` (see [describeEntityOf]).
+  String describeEntity(O o) {
+    bool hasEncryptedFields;
+    try {
+      hasEncryptedFields = hasEncryptedFieldsDeep();
+    } on StateError {
+      // The entity's fields are not known yet (no entity seen): masked.
+      hasEncryptedFields = true;
+    }
+    if (!hasEncryptedFields) return '$o';
+
+    Object? id;
+    try {
+      id = getID(o);
+    } catch (_) {
+      // No ID resolvable: only the type.
+    }
+    return '${o.runtimeTypeNameUnsafe}#${id ?? '?'}';
+  }
+
+  /// [describeEntity] of [o] (an entity, or an `Iterable` of them) by its
+  /// [entityHandler] (or, if `null`, the one of [o]'s type in the
+  /// [EntityHandlerProvider.globalProvider]). Without a handler (not an
+  /// entity), its `toString`.
+  static String describeEntityOf(Object? o, {EntityHandler? entityHandler}) {
+    if (o == null) return 'null';
+    if (o is Iterable) {
+      return '[${o.map((e) => describeEntityOf(e, entityHandler: entityHandler)).join(', ')}]';
+    }
+    if (o is String || o is num || o is bool) return '$o';
+
+    // The given handler only for its own type (e.g. not for the values of a
+    // relationship of another type):
+    // (Never throws: used by `toString`s and error logs.)
+    try {
+      var handler = entityHandler != null && entityHandler.type == o.runtimeType
+          ? entityHandler
+          : EntityHandlerProvider.globalProvider.getEntityHandler(obj: o);
+      if (handler != null) return handler.describeEntity(o);
+
+      // An `Entity` with no handler registered (e.g. in another provider):
+      // masked if its own fields' annotations have an encrypted field.
+      if (o is Entity) {
+        var encrypted = o.fieldsNames.any(
+          (f) => o.getFieldEntityAnnotations(f)?.hasEncrypted ?? false,
+        );
+        if (encrypted) {
+          return '${o.runtimeTypeNameUnsafe}#${o.getID() ?? '?'}';
+        }
+      }
+
+      return '$o';
+    } catch (_) {
+      return o.runtimeTypeNameUnsafe;
+    }
+  }
+
   Map<String, TypeInfo> fieldsWithType(
     bool Function(String fieldName, TypeInfo fieldType) typeFilter, [
     O? o,
@@ -5386,9 +5497,20 @@ extension EntityRepositoryProviderExtension on EntityRepositoryProvider {
         'Populating adapter ($this) [entries: ${sourceMap.length}; variables: ${variablesMap.length}]...$_logSectionOpen',
       );
 
+      // A restore (e.g. of a dump): the values stored encrypted are
+      // decrypted, to be encrypted again when stored
+      // (`EntityRepository.decryptRestoredEntries`).
+      var restoredSourceMap = sourceMap.map(
+        (name, entries) => MapEntry(
+          name,
+          getEntityRepository(name: name)?.decryptRestoredEntries(entries) ??
+              entries,
+        ),
+      );
+
       // `storeAllFromJson` resolves the `variables` in the entries:
       return storeAllFromJson(
-        sourceMap,
+        restoredSourceMap,
         resolutionRules: resolutionRules,
         variables: variablesMap,
       ).resolveMapped((res) {
@@ -5798,6 +5920,18 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     if (o == null) return false;
     return o is O || o.runtimeType == type;
   }
+
+  /// The [entries] (JSON) of a restore of stored values (e.g. a dump), by
+  /// [EntityRepositoryProvider.populateFromSource], with the values stored
+  /// encrypted (`EntityField.encrypted()`) decrypted: storing them encrypts
+  /// them again, as any value. A store never keeps an already encrypted
+  /// value as is (a client can't submit another row's encrypted value as its
+  /// own secret): only a restore decrypts them.
+  ///
+  /// Default: [entries] as they are (overridden by `DBEntityRepository`).
+  Iterable<Map<String, dynamic>> decryptRestoredEntries(
+    Iterable<Map<String, dynamic>> entries,
+  ) => entries;
 
   FutureOr<List<O>> storeAllFromJson(
     Iterable<Map<String, dynamic>> entitiesJson, {
@@ -7944,6 +8078,18 @@ abstract class TransactionOperation implements RecursiveToString {
 
   int? id;
 
+  /// If this operation's matcher must not be in its `toString` (also in its
+  /// [Transaction]'s logs): set by the repositories when its condition was
+  /// rejected for an encrypted field (an `EncryptedFieldConditionError`), as
+  /// it may have a secret value. See [_matcherToString].
+  bool redactMatcher = false;
+
+  /// The `matcher` of a select, count or delete operation in its `toString`
+  /// (redacted if [redactMatcher]).
+  String _matcherToString(Object? matcher) => redactMatcher
+      ? '<a condition on an encrypted field (not shown)>'
+      : '$matcher';
+
   final Object executor;
 
   late final Transaction transaction;
@@ -8164,13 +8310,14 @@ class TransactionOperationSelect<O> extends TransactionOperation {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () =>
-            '${_describe()}{matcher: $matcher$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{matcher: ${_matcherToString(matcher)}$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationCount<O> extends TransactionOperation {
@@ -8188,13 +8335,14 @@ class TransactionOperationCount<O> extends TransactionOperation {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () =>
-            '${_describe()}{matcher: $matcher$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{matcher: ${_matcherToString(matcher)}$_commandToString}$durationMsInfo',
+  )!;
 }
 
 abstract class TransactionOperationWithEntity<O> extends TransactionOperation {
@@ -8209,6 +8357,11 @@ abstract class TransactionOperationWithEntity<O> extends TransactionOperation {
     super.transaction,
     super.parentOperation,
   });
+
+  /// The [entity] in the `toString` of the subclasses: masked if it has
+  /// encrypted fields ([EntityHandler.describeEntityOf]), as these
+  /// operations are logged on errors (and are in the `DBAdapterException`s).
+  String get _entityToString => EntityHandler.describeEntityOf(entity);
 }
 
 abstract class TransactionOperationSaveEntity<O>
@@ -8244,12 +8397,14 @@ class TransactionOperationStore<O> extends TransactionOperationSaveEntity<O> {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () => '${_describe()}{entity: $entity$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{entity: $_entityToString$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationUpdate<O> extends TransactionOperationSaveEntity<O> {
@@ -8272,12 +8427,14 @@ class TransactionOperationUpdate<O> extends TransactionOperationSaveEntity<O> {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () => '${_describe()}{entity: $entity$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{entity: $_entityToString$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationStoreRelationship<O, E>
@@ -8315,7 +8472,7 @@ class TransactionOperationStoreRelationship<O, E>
     processedObjects,
     this,
     () =>
-        '${_describe()}{entity: $entity, other: $others$_commandToString}$durationMsInfo',
+        '${_describe()}{entity: $_entityToString, other: ${EntityHandler.describeEntityOf(others)}$_commandToString}$durationMsInfo',
   )!;
 }
 
@@ -8348,7 +8505,7 @@ class TransactionOperationConstrainRelationship<O, E>
     processedObjects,
     this,
     () =>
-        '${_describe()}{entity: $entity, other: $others$_commandToString}$durationMsInfo',
+        '${_describe()}{entity: ${EntityHandler.describeEntityOf(entity)}, other: ${EntityHandler.describeEntityOf(others)}$_commandToString}$durationMsInfo',
   )!;
 }
 
@@ -8372,12 +8529,14 @@ class TransactionOperationSelectRelationship<O>
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () => '${_describe()}{entity: $entity$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{entity: $_entityToString$_commandToString}$durationMsInfo',
+  )!;
 }
 
 class TransactionOperationSelectRelationships<O> extends TransactionOperation {
@@ -8434,13 +8593,14 @@ class TransactionOperationDelete<O> extends TransactionOperation {
   String toStringSimple() => '${_describe()}$durationMsInfo';
 
   @override
-  String toString({Set<Object>? processedObjects}) =>
-      RecursiveToString.recursiveToString(
-        processedObjects,
-        this,
-        () =>
-            '${_describe()}{matcher: $matcher$_commandToString}$durationMsInfo',
-      )!;
+  String toString({
+    Set<Object>? processedObjects,
+  }) => RecursiveToString.recursiveToString(
+    processedObjects,
+    this,
+    () =>
+        '${_describe()}{matcher: ${_matcherToString(matcher)}$_commandToString}$durationMsInfo',
+  )!;
 }
 
 enum TransactionOperationType {
@@ -9357,9 +9517,12 @@ class SetEntityRepository<O extends Object>
   }
 }
 
+/// A [Transaction]'s result in its logs and `toString` (the first 10 of a
+/// `List`): its entities described by [EntityHandler.describeEntityOf]
+/// (masked if they have encrypted fields: loaded, they hold the plain values).
 String _toStringTruncated(Object? o) {
   if (o is List && o.length > 10) {
-    return '${o.sublist(0, 10)}...${o.length}';
+    return '${EntityHandler.describeEntityOf(o.sublist(0, 10))}...${o.length}';
   }
-  return '$o';
+  return EntityHandler.describeEntityOf(o);
 }
