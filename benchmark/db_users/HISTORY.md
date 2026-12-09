@@ -19,50 +19,101 @@ first, from the entries below; in parentheses, the change from the
 previous date. A date with more than one run shows its
 last one (2026-10-03: the optimized runs at `98cc744 (modified)`; the
 first runs of that day are in their entries; 2026-11-08: 1.35.0 at
-`00e258c`, the 1.34.0 runs of that day are in their entries). When
-adding an entry, add its date's column here too.
+`00e258c`, the 1.34.0 runs of that day are in their entries; 2026-12-09:
+the second 1.41.1 run at `50fcde6`, the 1.39.1 runs of that day are in
+its notes). When adding an entry, add its date's column here too.
 
 ### `memory`
 
-| Operation | 2026-10-03 | 2026-10-13 | 2026-10-14 | 2026-11-08 |
-|---|--:|--:|--:|--:|
-| `user/byId` | 25303 | 30312 (+19.8%) | 30937 (+2.1%) | 37645 (+21.7%) |
-| `user/byEmail` | 1407 | 1449 (+3.0%) | 1437 (-0.8%) | 1399 (-2.6%) |
-| `user/byState (join, limit 20)` | 1409 | 1594 (+13.1%) | 1601 (+0.4%) | 1817 (+13.5%) |
-| `user/list (page of 20)` | 682 | 720 (+5.6%) | 719 (-0.1%) | 748 (+4.0%) |
-| `user/count` | 193802 | 320214 (+65.2%) | 320629 (+0.1%) | 243874 (-23.9%) |
-| `authenticate (login)` | 1393 | 1459 (+4.7%) | 1491 (+2.2%) | 1476 (-1.0%) |
-| `user/register` | 2623 | 3514 † | 3525 (+0.3%) | 3503 (-0.6%) |
-| `user/update` | 1881 | 5215 † | 5190 (-0.5%) | 5389 (+3.8%) |
-| `user/remove` | 19969 | 12506 † | 12476 (-0.2%) | 13924 (+11.6%) ‡ |
+| Operation | 2026-10-03 | 2026-10-13 | 2026-10-14 | 2026-11-08 | 2026-12-09 |
+|---|--:|--:|--:|--:|--:|
+| `user/byId` | 25303 | 30312 (+19.8%) | 30937 (+2.1%) | 37645 (+21.7%) | 37550 (-0.3%) |
+| `user/byEmail` | 1407 | 1449 (+3.0%) | 1437 (-0.8%) | 1399 (-2.6%) | 1402 (+0.2%) |
+| `user/byState (join, limit 20)` | 1409 | 1594 (+13.1%) | 1601 (+0.4%) | 1817 (+13.5%) | 1776 (-2.3%) |
+| `user/list (page of 20)` | 682 | 720 (+5.6%) | 719 (-0.1%) | 748 (+4.0%) | 776 (+3.7%) |
+| `user/count` | 193802 | 320214 (+65.2%) | 320629 (+0.1%) | 243874 (-23.9%) | 244671 (+0.3%) |
+| `authenticate (login)` | 1393 | 1459 (+4.7%) | 1491 (+2.2%) | 1476 (-1.0%) | 1382 (-6.4%) |
+| `user/register` | 2623 | 3514 † | 3525 (+0.3%) | 3503 (-0.6%) | 2919 (-16.7%) § |
+| `user/update` | 1881 | 5215 † | 5190 (-0.5%) | 5389 (+3.8%) | 5083 (-5.7%) |
+| `user/remove` | 19969 | 12506 † | 12476 (-0.2%) | 13924 (+11.6%) ‡ | 13735 (-1.4%) |
 
 ### `sqlite`
 
-| Operation | 2026-10-03 | 2026-10-13 | 2026-10-14 | 2026-11-08 |
-|---|--:|--:|--:|--:|
-| `user/byId` | 17138 | 21220 (+23.8%) | 24721 (+16.5%) | 29362 (+18.8%) |
-| `user/byEmail` | 16580 | 20528 (+23.8%) | 24067 (+17.2%) | 28337 (+17.7%) |
-| `user/byState (join, limit 20)` | 2326 | 3184 (+36.9%) | 3283 (+3.1%) | 4394 (+33.8%) |
-| `user/list (page of 20)` | 2405 | 3352 (+39.4%) | 3433 (+2.4%) | 4734 (+37.9%) |
-| `user/count` | 121903 | 162445 (+33.3%) | 195377 (+20.3%) | 185330 (-5.1%) |
-| `authenticate (login)` | 14764 | 18140 (+22.9%) | 20985 (+15.7%) | 24323 (+15.9%) |
-| `user/register` | 7727 | 8284 (+7.2%) | 9719 (+17.3%) | 8839 (-9.1%) |
-| `user/update` | 10302 | 11665 (+13.2%) | 13774 (+18.1%) | 14734 (+7.0%) |
-| `user/remove` | 13036 | 14247 (+9.3%) | 16953 (+19.0%) | 16198 (-4.5%) |
+| Operation | 2026-10-03 | 2026-10-13 | 2026-10-14 | 2026-11-08 | 2026-12-09 |
+|---|--:|--:|--:|--:|--:|
+| `user/byId` | 17138 | 21220 (+23.8%) | 24721 (+16.5%) | 29362 (+18.8%) | 28627 (-2.5%) |
+| `user/byEmail` | 16580 | 20528 (+23.8%) | 24067 (+17.2%) | 28337 (+17.7%) | 27706 (-2.2%) |
+| `user/byState (join, limit 20)` | 2326 | 3184 (+36.9%) | 3283 (+3.1%) | 4394 (+33.8%) | 4165 (-5.2%) |
+| `user/list (page of 20)` | 2405 | 3352 (+39.4%) | 3433 (+2.4%) | 4734 (+37.9%) | 4394 (-7.2%) |
+| `user/count` | 121903 | 162445 (+33.3%) | 195377 (+20.3%) | 185330 (-5.1%) | 193503 (+4.4%) |
+| `authenticate (login)` | 14764 | 18140 (+22.9%) | 20985 (+15.7%) | 24323 (+15.9%) | 24295 (-0.1%) |
+| `user/register` | 7727 | 8284 (+7.2%) | 9719 (+17.3%) | 8839 (-9.1%) | 8835 (0.0%) |
+| `user/update` | 10302 | 11665 (+13.2%) | 13774 (+18.1%) | 14734 (+7.0%) | 14534 (-1.4%) |
+| `user/remove` | 13036 | 14247 (+9.3%) | 16953 (+19.0%) | 16198 (-4.5%) | 16370 (+1.1%) |
 
 ### `postgres`
 
-| Operation | 2026-10-03 | 2026-10-13 | 2026-10-14 | 2026-11-08 |
-|---|--:|--:|--:|--:|
-| `user/byId` | 1453 | 1436 (-1.2%) | 1795 (+25.0%) | 1774 (-1.2%) |
-| `user/byEmail` | 1518 | 1414 (-6.9%) | 1823 (+28.9%) | 1764 (-3.2%) |
-| `user/byState (join, limit 20)` | 537 | 733 (+36.5%) | 887 (+21.0%) | 1122 (+26.5%) |
-| `user/list (page of 20)` | 490 | 810 (+65.3%) | 888 (+9.6%) | 1174 (+32.2%) |
-| `user/count` | 6167 | 5424 (-12.0%) | 6693 (+23.4%) | 6439 (-3.8%) |
-| `authenticate (login)` | 1474 | 1350 (-8.4%) | 1724 (+27.7%) | 1555 (-9.8%) |
-| `user/register` | 611 | 629 (+2.9%) | 718 (+14.1%) | 820 (+14.2%) |
-| `user/update` | 713 | 684 (-4.1%) | 850 (+24.3%) | 748 (-12.0%) |
-| `user/remove` | 803 | 762 (-5.1%) | 890 (+16.8%) | 1032 (+16.0%) |
+| Operation | 2026-10-03 | 2026-10-13 | 2026-10-14 | 2026-11-08 | 2026-12-09 |
+|---|--:|--:|--:|--:|--:|
+| `user/byId` | 1453 | 1436 (-1.2%) | 1795 (+25.0%) | 1774 (-1.2%) | 1572 (-11.4%) |
+| `user/byEmail` | 1518 | 1414 (-6.9%) | 1823 (+28.9%) | 1764 (-3.2%) | 1610 (-8.7%) |
+| `user/byState (join, limit 20)` | 537 | 733 (+36.5%) | 887 (+21.0%) | 1122 (+26.5%) | 962 (-14.3%) |
+| `user/list (page of 20)` | 490 | 810 (+65.3%) | 888 (+9.6%) | 1174 (+32.2%) | 1010 (-14.0%) |
+| `user/count` | 6167 | 5424 (-12.0%) | 6693 (+23.4%) | 6439 (-3.8%) | 5938 (-7.8%) |
+| `authenticate (login)` | 1474 | 1350 (-8.4%) | 1724 (+27.7%) | 1555 (-9.8%) | 1625 (+4.5%) |
+| `user/register` | 611 | 629 (+2.9%) | 718 (+14.1%) | 820 (+14.2%) | 915 (+11.6%) |
+| `user/update` | 713 | 684 (-4.1%) | 850 (+24.3%) | 748 (-12.0%) | 883 (+18.0%) |
+| `user/remove` | 803 | 762 (-5.1%) | 890 (+16.8%) | 1032 (+16.0%) | 1181 (+14.4%) |
+
+2026-12-09 shows 1.41.1 at `50fcde6` (1.40.0: encrypted entity fields,
+`EntityField.encrypted()`; 1.41.0: sensitive route parameters,
+`@APISensitive`, and masked request logs; 1.41.1: no stack trace in `500`
+responses), the median of 5 rounds (`--repeat 5`). **The change from
+2026-11-08 is mostly not the code:** Dart is 3.14.0 (was 3.13.5),
+PostgreSQL is 19.0 (was 18.6), and the machine ran on battery. To measure
+1.40.0–1.41.1, 1.39.1 (`v1.39.1`, the release before them) was run in the
+same session, alternating with 1.41.1 twice on each DB (PostgreSQL: one
+container, `--pg-host`).
+
+1.41.1 vs 1.39.1, same session (ops/sec; memory and SQLite the mean of the
+2 alternated `--repeat 5` runs of each; PostgreSQL the medians of a second
+A/B, alternating 1.39.1 first and 1.41.1 3 times, `--repeat 3`, on the
+operations shown):
+
+| Operation | memory 1.39.1 | 1.41.1 | | sqlite 1.39.1 | 1.41.1 | | postgres 1.39.1 | 1.41.1 | |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| `user/byId` | 36592 | 37412 | +2.2% | 28679 | 29241 | +2.0% | 1590 | 1621 | +1.9% |
+| `user/byEmail` | 1416 | 1409 | -0.5% | 27695 | 28158 | +1.7% | 1618 | 1635 | +1.1% |
+| `user/byState (join, limit 20)` | 1763 | 1794 | +1.8% | 4187 | 4217 | +0.7% | | | |
+| `user/list (page of 20)` | 760 | 778 | +2.4% | 4518 | 4482 | -0.8% | | | |
+| `user/count` | 243853 | 245276 | +0.6% | 184308 | 193795 | +5.1% | 5957 | 6197 | +4.0% |
+| `authenticate (login)` | 1388 | 1389 | 0.0% | 24131 | 24695 | +2.3% | 1617 | 1602 | -0.9% |
+| `user/register` | 2866 | 2924 | +2.0% | 8447 | 8001 | -5.3% ¶ | | | |
+| `user/update` | 5220 | 5147 | -1.4% | 14290 | 14341 | +0.4% | 880 | 852 | -3.2% |
+| `user/remove` | 14033 | 13877 | -1.1% | 14589 | 15240 | +4.5% | 1217 | 1169 | -3.9% |
+
+- Memory and SQLite: no loss. Everything is within the rounds' spread,
+  most of it slightly in 1.41.1's favor. These DBs never wait, so a CPU
+  cost added to the request or entity path would show here first, and
+  in proportion to shorter calls (SQLite `count`, ~5 us a call, is +5%).
+- SQLite `register` ¶: one 1.41.1 run was low (7166, rounds 7062–8272);
+  the other was above both 1.39.1 runs (8835 vs 8455 and 8439). The
+  encryption step on the insert path (`fieldsEncryption`) is a cached
+  `null` for an entity without encrypted fields, and SQLite `update`,
+  which has the same step, is unchanged.
+- PostgreSQL: in the first A/B (`--repeat 5`, alternating 1.41.1 first),
+  1.41.1's single-row operations were 1–9% lower, and 1.39.1's second
+  run had stalled rounds (`byState` 255–920, `list` 258–529 ops/sec).
+  The second A/B (above) ran 1.39.1 first. 1.39.1's first run was its
+  highest on everything (`byId` 1779, then 1590 and 1514); without it the
+  versions overlap (`update` 880/854 vs 851–854, `remove` 1177/1217 vs
+  1168–1176). The writes' -3–4% is ~35 us a call, and no code that
+  changed costs anything measurable on SQLite's ~68 us `update`: it's the
+  container's drift, not these releases.
+- § Memory `register` (-17%), and SQLite `list`/`byState` (-5–7%), are
+  lower than on 2026-11-08 on **both** versions, 1.39.1 too: the loss
+  predates 1.40.0 (between 1.35.0 and 1.39.1), or is the new Dart and
+  the battery. Not investigated here.
 
 2026-11-08 shows 1.35.0 at `00e258c` (PR #209: the clean-up of the API,
 conditions/SQL, entity model and adapters, behavior-preserving, and its
@@ -184,6 +235,84 @@ used to stay, so the tables grew during a run (by thousands of users with
 `afe1fd5` they're removed after each round: every round, and the
 operations after it, run on the seeded 1000 users. The memory adapter
 scans tables, so its numbers depend the most on the table size.
+
+---
+
+### 2026-12-09 — `postgres` — Apple M5
+
+- **bones_api:** 1.41.1 (`50fcde6`)
+- **Machine:** Apple M5, 10 cores, 16 GB RAM
+- **OS:** macos (Version 26.6.2 (Build 25G83))
+- **Dart:** 3.14.0
+- **DB:** postgres (PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1), localhost:55432)
+- **Users:** 1000; **duration:** 3s (warm-up 1s) × 5 rounds, median shown per operation
+
+| Operation | ops/sec | mean (us) | p50 (us) | p95 (us) | p99 (us) | rounds (ops/sec) |
+|---|--:|--:|--:|--:|--:|--:|
+| `user/byId` | 1572 | 636.1 | 628 | 684 | 741 | 1182–1627 |
+| `user/byEmail` | 1610 | 621.2 | 621 | 659 | 705 | 1576–1657 |
+| `user/byState (join, limit 20)` | 962 | 1039.4 | 1036 | 1107 | 1158 | 948–1001 |
+| `user/list (page of 20)` | 1010 | 990.0 | 988 | 1064 | 1103 | 999–1058 |
+| `user/count` | 5938 | 168.4 | 167 | 179 | 191 | 5918–5954 |
+| `authenticate (login)` | 1625 | 615.2 | 609 | 653 | 766 | 1582–1640 |
+| `user/register` | 915 | 1092.6 | 1057 | 1356 | 1428 | 888–922 |
+| `user/update` | 883 | 1133.1 | 1098 | 1375 | 1416 | 856–895 |
+| `user/remove` | 1181 | 847.0 | 846 | 883 | 949 | 1180–1221 |
+
+1.41.1 (1.40.0–1.41.1: encrypted fields, sensitive parameters, no stack
+in `500`s), on a fresh `postgres:latest` container (now PostgreSQL 19.0)
+in Docker Desktop (`--pg-host`), alternated with 1.39.1, on battery. Not
+comparable with 2026-11-08 (another server version and Dart): see the
+progression's notes for the same-session A/B.
+
+### 2026-12-09 — `sqlite` — Apple M5
+
+- **bones_api:** 1.41.1 (`50fcde6`)
+- **Machine:** Apple M5, 10 cores, 16 GB RAM
+- **OS:** macos (Version 26.6.2 (Build 25G83))
+- **Dart:** 3.14.0
+- **DB:** sqlite (temporary file)
+- **Users:** 1000; **duration:** 3s (warm-up 1s) × 5 rounds, median shown per operation
+
+| Operation | ops/sec | mean (us) | p50 (us) | p95 (us) | p99 (us) | rounds (ops/sec) |
+|---|--:|--:|--:|--:|--:|--:|
+| `user/byId` | 28627 | 34.9 | 33 | 39 | 77 | 28334–29844 |
+| `user/byEmail` | 27706 | 36.1 | 35 | 40 | 76 | 27628–27773 |
+| `user/byState (join, limit 20)` | 4165 | 240.1 | 235 | 282 | 305 | 3532–4180 |
+| `user/list (page of 20)` | 4394 | 227.6 | 221 | 276 | 299 | 4244–4564 |
+| `user/count` | 193503 | 5.2 | 5 | 6 | 6 | 192127–194302 |
+| `authenticate (login)` | 24295 | 41.2 | 39 | 45 | 100 | 24008–24443 |
+| `user/register` | 8835 | 113.2 | 88 | 112 | 1713 | 8721–8890 |
+| `user/update` | 14534 | 68.8 | 65 | 72 | 88 | 14510–14626 |
+| `user/remove` | 16370 | 61.1 | 49 | 53 | 90 | 14457–16869 |
+
+1.41.1, alternated with 1.39.1 in the same session (the second of two
+runs; the first: `byId` 29855, `list` 4569, `register` 7166).
+
+### 2026-12-09 — `memory` — Apple M5
+
+- **bones_api:** 1.41.1 (`50fcde6`)
+- **Machine:** Apple M5, 10 cores, 16 GB RAM
+- **OS:** macos (Version 26.6.2 (Build 25G83))
+- **Dart:** 3.14.0
+- **DB:** memory (DBSQLMemoryAdapter)
+- **Users:** 1000; **duration:** 3s (warm-up 1s) × 5 rounds, median shown per operation
+
+| Operation | ops/sec | mean (us) | p50 (us) | p95 (us) | p99 (us) | rounds (ops/sec) |
+|---|--:|--:|--:|--:|--:|--:|
+| `user/byId` | 37550 | 26.6 | 25 | 29 | 42 | 36631–37819 |
+| `user/byEmail` | 1402 | 713.5 | 733 | 1294 | 1362 | 1383–1508 |
+| `user/byState (join, limit 20)` | 1776 | 563.1 | 551 | 630 | 668 | 1771–1781 |
+| `user/list (page of 20)` | 776 | 1288.9 | 1275 | 1357 | 1477 | 766–777 |
+| `user/count` | 244671 | 4.1 | 4 | 4 | 5 | 244377–247031 |
+| `authenticate (login)` | 1382 | 723.7 | 731 | 1308 | 1385 | 1339–1458 |
+| `user/register` | 2919 | 342.6 | 341 | 532 | 599 | 2855–3039 |
+| `user/update` | 5083 | 196.7 | 193 | 239 | 284 | 5015–5162 |
+| `user/remove` | 13735 | 72.8 | 75 | 90 | 98 | 13136–14253 |
+
+1.41.1, alternated with 1.39.1 in the same session (the second of two
+runs). `register` (2.9k) is ~17% below 2026-11-08's on 1.39.1 too (§ in
+the progression).
 
 ---
 
