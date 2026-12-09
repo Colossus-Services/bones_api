@@ -1426,8 +1426,9 @@ void main() {
       logging.Logger.root.level = logging.Level.ALL;
 
       // A large invalid body: only its start is logged (it comes from the
-      // client: it may be large, or hold secrets).
-      var largeInvalid = '{"secret":"${'x' * 1000}"';
+      // client: it may be large, or hold secrets). A not sensitive member
+      // (a sensitive one is masked: see the test below).
+      var largeInvalid = '{"data":"${'x' * 1000}"';
       // The cut (256 characters) falls inside a surrogate pair: `{` and 254
       // `x`, then an emoji (2 code units) at 255..256.
       var surrogateInvalid = '{${'x' * 254}😀${'y' * 50}';
@@ -1491,6 +1492,44 @@ void main() {
         ),
       );
       expect(blank.payload, isNull);
+    });
+
+    test('payload: invalid JSON, its secrets masked in the log', () async {
+      var records = <logging.LogRecord>[];
+      var sub = logging.Logger.root.onRecord.listen((r) {
+        if (r.message.contains('Error decoding JSON')) records.add(r);
+      });
+
+      var prevLevel = logging.Logger.root.level;
+      logging.Logger.root.level = logging.Level.ALL;
+
+      try {
+        await toAPIRequest(
+          Request(
+            'POST',
+            Uri.parse('http://localhost/a'),
+            headers: {'content-type': 'application/json'},
+            // Invalid (a trailing comma, not closed):
+            body:
+                '{"user": "joe", "password": "PW-SECRET", "pin": 1234, '
+                '"x-token":"TK\\"SECRET", ',
+          ),
+        );
+        await Future.delayed(Duration(milliseconds: 10));
+      } finally {
+        logging.Logger.root.level = prevLevel;
+        await sub.cancel();
+      }
+
+      expect(records, hasLength(1));
+      var log = records.single.message;
+      expect(log, contains('"user": "joe"'));
+      expect(log, contains('"password": "<sensitive>"'));
+      expect(log, contains('"pin": "<sensitive>"'));
+      expect(log, contains('"x-token":"<sensitive>"'));
+      expect(log, isNot(contains('PW-SECRET')));
+      expect(log, isNot(contains('1234')));
+      expect(log, isNot(contains('SECRET')));
     });
 
     test('payloadBytes: the body exactly as received', () async {

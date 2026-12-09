@@ -769,6 +769,38 @@ void main() {
       expect(res2.status, equals(404));
     });
 
+    test('a request error: its secrets masked', () async {
+      // Rejected before an `APIRequest` is built: described from the HTTP
+      // request (logged, and in the `500` body).
+      var res = await _request(
+        '${apiServer.url}cov/ok?page=2&access_token=QUERY-SECRET',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'authorization': 'Bearer BEARER-SECRET',
+          'cookie': 'session=COOKIE-SECRET',
+          'x-api-key': 'APIKEY-SECRET',
+        },
+        body: List<int>.filled(1024 * 65, 1),
+      );
+      expect(res.status, equals(500));
+
+      var body = _bodyStr(res);
+      expect(body, contains('ERROR processing request'));
+      expect(body, contains('?[page, access_token]'));
+      expect(body, contains('authorization: Bearer <masked>'));
+      expect(body, contains('cookie: <masked: session>'));
+      expect(body, contains('x-api-key: <masked>'));
+      for (var secret in [
+        'QUERY-SECRET',
+        'BEARER-SECRET',
+        'COOKIE-SECRET',
+        'APIKEY-SECRET',
+      ]) {
+        expect(body, isNot(contains(secret)), reason: secret);
+      }
+    });
+
     test('payload errors', () async {
       var res = await _request(
         '${apiServer.url}cov/ok',

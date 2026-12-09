@@ -314,7 +314,9 @@ abstract class APIModule with Initializable {
       return response;
     } catch (e, s) {
       _log.severe(
-        'Error calling route `$routeName` of module `$name`! APIModule: `$runtimeType` ; APIRequest: ${apiRequest.toString(withHeaders: false, withPayload: false)}',
+        // The parameters' values only in development (the sensitive ones
+        // masked: `APIRequest.isSensitiveParameter`).
+        'Error calling route `$routeName` of module `$name`! APIModule: `$runtimeType` ; APIRequest: ${apiRequest.toString(withHeaders: false, withPayload: false, withParameterValues: apiConfig.development)}',
         e,
         s,
       );
@@ -682,6 +684,19 @@ class APIRouteBuilder<M extends APIModule> {
     }
 
     var config = apiMethod.annotations.whereType<APIRouteConfig>().firstOrNull;
+
+    // The method's `@APISensitive()` parameters (their values never logged):
+    var sensitiveParameters = apiMethod.allParameters
+        .where(
+          (p) => p.annotations?.whereType<APISensitive>().isNotEmpty ?? false,
+        )
+        .map((p) => p.name)
+        .toList();
+    if (sensitiveParameters.isNotEmpty) {
+      config = (config ?? APIRouteConfig.defaultConfig).withSensitiveParameters(
+        sensitiveParameters,
+      );
+    }
 
     if (returnsAPIResponse) {
       var returnTypeInfo = apiMethod.returnType!.typeInfo;

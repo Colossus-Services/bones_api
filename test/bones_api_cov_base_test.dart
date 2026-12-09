@@ -581,7 +581,12 @@ void main() {
 
       var s = r.toString();
       expect(s, startsWith('APIRequest#${r.id}{ method: POST, path: /a/b, '));
-      expect(s, contains('parameters: {x: 1}'));
+      // Only the parameters' names by default (see `withParameterValues`):
+      expect(s, contains('parameters: [x]'));
+      expect(
+        r.toString(withParameterValues: true),
+        contains('parameters: {x: 1}'),
+      );
       expect(s, contains('requester: 127.0.0.1 (local)'));
       expect(s, contains('headers: {h: v}'));
       expect(s, contains('payloadLength: 3'));
