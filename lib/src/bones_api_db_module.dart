@@ -1323,8 +1323,9 @@ class APIDBModule extends APIModule {
   /// The [entities] (JSON) of [repository] in the [dump], with their
   /// `EntityField.encrypted()` fields as stored: encrypted (the entities
   /// loaded have the plain values), so a dump never has a secret in clear.
-  /// Stored again (e.g. as samples), an encrypted value is kept as is
-  /// (`DBEntityFieldsEncryption.encryptFields`). Without a cipher they are
+  /// Restored (`populateFromSource`, e.g. as samples), an encrypted value is
+  /// decrypted and encrypted again (`EntityRepository.decryptRestoredEntries`).
+  /// Without a cipher they are
   /// removed (`null`), with a warning.
   ///
   /// A JSON key is matched to its field by [EntityAccessor.simplifiedName]

@@ -8,9 +8,15 @@ encrypted with AES-256-GCM.
   always has the plain value. It works with every adapter: SQL (PostgreSQL,
   MySQL, SQLite, `DBSQLMemoryAdapter`) and object (memory, directory, GCS).
   - `null` and empty values are stored as they are. Any other value is
-    encrypted, also a plain value starting with `enc:`. A value already
-    encrypted for the field (e.g. restored from a dump) is stored as it is,
-    never encrypted twice.
+    encrypted, also a plain value starting with `enc:` and one already
+    encrypted (stored as an opaque value): a client can't submit another
+    row's encrypted value as its own secret. A restore
+    (`EntityRepositoryProvider.populateFromSource`, e.g. of a dump) first
+    decrypts the values encrypted for their field
+    (`EntityRepository.decryptRestoredEntries`), so they're stored encrypted
+    once.
+  - An update of a loaded entity only stores (and encrypts) its changed
+    fields: an unchanged encrypted value is not encrypted again.
   - Without a cipher, storing it fails (`EntityFieldCipherException`), unless
     `EntityFieldCipher.allowPlainStorage` (set by `APIRoot` only in
     development).

@@ -39,22 +39,9 @@ abstract class EntityFieldCipher {
 
   /// Returns `true` if [value] looks like an encrypted value (starts with
   /// [prefix]). Only a format check: a plain value can start with [prefix]
-  /// too (see [isDecryptable]).
+  /// too.
   static bool isEncrypted(String? value) =>
       value != null && value.startsWith(prefix);
-
-  /// Returns `true` if [value] is an encrypted value that this cipher
-  /// decrypts with [aad]: an [isEncrypted] value that is not just a plain
-  /// value starting with [prefix].
-  bool isDecryptable(String value, {required String aad}) {
-    if (!isEncrypted(value)) return false;
-    try {
-      decrypt(value, aad: aad);
-      return true;
-    } on EntityFieldCipherException {
-      return false;
-    }
-  }
 
   /// The `aad` of the field [fieldName] of the entity [entityName].
   static String fieldAAD(String entityName, String fieldName) =>

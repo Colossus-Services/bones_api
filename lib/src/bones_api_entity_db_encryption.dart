@@ -64,10 +64,11 @@ class DBEntityFieldsEncryption {
   /// The [fields] to store, with the encrypted fields' values encrypted.
   /// - [fields] is not changed: a copy is returned when a value is encrypted.
   /// - A `null` or empty value is stored as is (nothing secret).
-  /// - A value that is already encrypted for this field (decrypted by the
-  ///   cipher, e.g. an entity built from a dump of the stored values) is
-  ///   stored as is: not encrypted twice. Any other value is encrypted, also a
-  ///   plain value that merely starts with [EntityFieldCipher.prefix].
+  /// - Any other value is encrypted, also a plain value that merely starts
+  ///   with [EntityFieldCipher.prefix], and one already encrypted (stored as
+  ///   an opaque value): a client can't submit another row's encrypted value
+  ///   as its own secret. A restore (e.g. of a dump) decrypts its values
+  ///   first ([decryptRestoredEntries]).
   /// - Without a cipher ([EntityFieldCipher.global]): throws an
   ///   [EntityFieldCipherException], unless
   ///   [EntityFieldCipher.allowPlainStorage] (development): the plain value is
@@ -108,7 +109,6 @@ class DBEntityFieldsEncryption {
       }
 
       var aad = _aad(f);
-      if (cipher.isDecryptable(value, aad: aad)) continue;
 
       encrypted ??= Map<String, dynamic>.of(fields);
       encrypted[f] = cipher.encrypt(value, aad: aad);
@@ -162,6 +162,48 @@ class DBEntityFieldsEncryption {
     }
 
     return decrypted ?? row;
+  }
+
+  /// The [entries] (JSON) of a restore (e.g. a dump), with each value
+  /// encrypted for its field decrypted: stored, it's encrypted again
+  /// ([encryptFields] never keeps an encrypted value). Used by
+  /// `DBEntityRepository.decryptRestoredEntries`.
+  /// - An entry is never changed: a decrypted entry is a copy.
+  /// - A value that doesn't decrypt for its field (a plain value that merely
+  ///   starts with [EntityFieldCipher.prefix], or encrypted for another field
+  ///   or with an unknown key) is kept: stored, it's encrypted as is.
+  /// - Without a cipher ([EntityFieldCipher.global]): [entries] as they are.
+  Iterable<Map<String, dynamic>> decryptRestoredEntries(
+    Iterable<Map<String, dynamic>> entries,
+  ) {
+    var cipher = EntityFieldCipher.global;
+    if (cipher == null) return entries;
+
+    return entries.map((entry) {
+      Map<String, dynamic>? decrypted;
+
+      for (var e in entry.entries) {
+        var value = e.value;
+        if (value is! String || !EntityFieldCipher.isEncrypted(value)) {
+          continue;
+        }
+
+        var f = encryptedFieldOf(e.key);
+        if (f == null) continue;
+
+        String plain;
+        try {
+          plain = cipher.decrypt(value, aad: _aad(f));
+        } on EntityFieldCipherException {
+          continue;
+        }
+
+        decrypted ??= Map<String, dynamic>.of(entry);
+        decrypted[e.key] = plain;
+      }
+
+      return decrypted ?? entry;
+    }).toList();
   }
 
   /// The plain (not encrypted) non-empty values of the encrypted fields of

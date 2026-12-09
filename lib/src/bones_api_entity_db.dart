@@ -2794,6 +2794,16 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     );
   }
 
+  /// The [entries] of a restore with their encrypted values decrypted
+  /// (`DBEntityFieldsEncryption.decryptRestoredEntries`): stored, they're
+  /// encrypted again.
+  @override
+  Iterable<Map<String, dynamic>> decryptRestoredEntries(
+    Iterable<Map<String, dynamic>> entries,
+  ) =>
+      repositoryAdapter.fieldsEncryption?.decryptRestoredEntries(entries) ??
+      entries;
+
   /// Encrypts the plain values stored in the `EntityField.encrypted()`
   /// fields: values stored before the field was encrypted (or with no
   /// [EntityFieldCipher], in development). Returns the number of entities

@@ -5497,9 +5497,20 @@ extension EntityRepositoryProviderExtension on EntityRepositoryProvider {
         'Populating adapter ($this) [entries: ${sourceMap.length}; variables: ${variablesMap.length}]...$_logSectionOpen',
       );
 
+      // A restore (e.g. of a dump): the values stored encrypted are
+      // decrypted, to be encrypted again when stored
+      // (`EntityRepository.decryptRestoredEntries`).
+      var restoredSourceMap = sourceMap.map(
+        (name, entries) => MapEntry(
+          name,
+          getEntityRepository(name: name)?.decryptRestoredEntries(entries) ??
+              entries,
+        ),
+      );
+
       // `storeAllFromJson` resolves the `variables` in the entries:
       return storeAllFromJson(
-        sourceMap,
+        restoredSourceMap,
         resolutionRules: resolutionRules,
         variables: variablesMap,
       ).resolveMapped((res) {
@@ -5909,6 +5920,18 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     if (o == null) return false;
     return o is O || o.runtimeType == type;
   }
+
+  /// The [entries] (JSON) of a restore of stored values (e.g. a dump), by
+  /// [EntityRepositoryProvider.populateFromSource], with the values stored
+  /// encrypted (`EntityField.encrypted()`) decrypted: storing them encrypts
+  /// them again, as any value. A store never keeps an already encrypted
+  /// value as is (a client can't submit another row's encrypted value as its
+  /// own secret): only a restore decrypts them.
+  ///
+  /// Default: [entries] as they are (overridden by `DBEntityRepository`).
+  Iterable<Map<String, dynamic>> decryptRestoredEntries(
+    Iterable<Map<String, dynamic>> entries,
+  ) => entries;
 
   FutureOr<List<O>> storeAllFromJson(
     Iterable<Map<String, dynamic>> entitiesJson, {

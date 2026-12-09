@@ -111,6 +111,26 @@ EntityFieldCipherAESGCM encryptionTestCipher({
   currentKeyId: keyId,
 );
 
+/// An [EntityFieldCipher] counting the [encryptions] of [cipher]: to check
+/// that an unchanged value isn't encrypted again.
+class _CountingCipher extends EntityFieldCipher {
+  final EntityFieldCipher cipher;
+
+  int encryptions = 0;
+
+  _CountingCipher(this.cipher);
+
+  @override
+  String encrypt(String plain, {required String aad}) {
+    ++encryptions;
+    return cipher.encrypt(plain, aad: aad);
+  }
+
+  @override
+  String decrypt(String value, {required String aad}) =>
+      cipher.decrypt(value, aad: aad);
+}
+
 /// An [EntityFieldCipherException], also wrapped by an adapter's exception
 /// (e.g. `DBSQLMemoryAdapterException`, with it as the parent error).
 final throwsEntityFieldCipherError = throwsA(
@@ -279,13 +299,70 @@ void runEncryptedFieldAdapterTests(
         'enc:my-secret-123',
       ]);
 
-      // A value already encrypted for this field (e.g. a dump of the stored
-      // values): stored as is, not encrypted twice.
+      // A value already encrypted for this field (e.g. another row's, from a
+      // leaked dump, submitted by a client): encrypted again, so loaded back
+      // as that opaque encrypted text (never as the other row's secret).
       var encrypted = cipher.encrypt('s2', aad: 'card.secret');
       var id2 = await repo.store(
         EncryptedCard(id: 2, holder: 'Ann', secret: encrypted),
       );
-      expect((await repo.selectByID(id2))!.secret, equals('s2'));
+      expect((await repo.selectByID(id2))!.secret, equals(encrypted));
+    });
+
+    test('populateFromSource (a restore): encrypted values restored', () async {
+      var cipher = EntityFieldCipher.global = encryptionTestCipher();
+
+      var p = await openProvider();
+      var repo = p.cardRepository;
+
+      var encrypted = cipher.encrypt('s1', aad: 'card.secret');
+      // Encrypted for another field: not decrypted (kept as an opaque value).
+      var otherField = cipher.encrypt('s3', aad: 'other.secret');
+
+      await p.populateFromSource({
+        'card': [
+          {'id': 1, 'holder': 'Joe', 'secret': encrypted},
+          {'id': 2, 'holder': 'Ann', 'secret': 'plain2'},
+          {'id': 3, 'holder': 'Bob', 'secret': otherField},
+        ],
+      });
+
+      // The encrypted value restored (not encrypted twice), the plain one
+      // encrypted:
+      expect((await repo.selectByID(1))!.secret, equals('s1'));
+      expect((await repo.selectByID(2))!.secret, equals('plain2'));
+      expect((await repo.selectByID(3))!.secret, equals(otherField));
+    });
+
+    test('an unchanged loaded value: not encrypted again', () async {
+      var cipher = _CountingCipher(encryptionTestCipher());
+      EntityFieldCipher.global = cipher;
+
+      var p = await openProvider();
+      var repo = p.cardRepository;
+
+      await repo.store(EncryptedCard(id: 1, holder: 'Joe', secret: 's1'));
+      expect(cipher.encryptions, equals(1));
+
+      // Loaded (decrypted, tracked) and stored with only a plain field
+      // changed: its encrypted field is not in the update (not encrypted).
+      var card = (await repo.selectByID(1))!;
+      card.holder = 'Joseph';
+      await repo.store(card);
+      expect(cipher.encryptions, equals(1));
+
+      // Stored unchanged: nothing updated.
+      await repo.store(card);
+      expect(cipher.encryptions, equals(1));
+
+      // Its encrypted field changed: encrypted.
+      card.secret = 's2';
+      await repo.store(card);
+      expect(cipher.encryptions, equals(2));
+
+      var loaded = (await repo.selectByID(1))!;
+      expect(loaded.holder, equals('Joseph'));
+      expect(loaded.secret, equals('s2'));
     });
 
     test('plain values: loaded, then encryptPlainFields', () async {
