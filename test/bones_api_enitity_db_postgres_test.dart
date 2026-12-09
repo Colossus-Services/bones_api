@@ -6,6 +6,7 @@ import 'package:bones_api/bones_api_test_postgres.dart';
 import 'package:test/test.dart';
 
 import 'bones_api_entity_db_tests_base.dart';
+import 'bones_api_entity_field_encryption_tests_base.dart';
 
 final dbUser = 'postgres';
 final dbPass = '123456';
@@ -44,6 +45,39 @@ Future<void> main() async {
   await _runTest(true, true, false, false);
   await _runTest(true, true, true, false);
   await _runTest(true, true, true, true);
+
+  _runEncryptedFieldTests();
+}
+
+/// The `EntityField.encrypted()` tests ([runEncryptedFieldAdapterTests]) on
+/// a PostgreSQL container of their own (a `card` table generated).
+void _runEncryptedFieldTests() {
+  var testConfig = PostgresTestConfig(generateTables: true, checkTables: false);
+  late int dbPort;
+
+  group('PostgreSQL', () {
+    setUpAll(() async {
+      expect(await testConfig.start(), isTrue, reason: 'Container start');
+      dbPort = await testConfig.dbPort;
+    });
+
+    tearDownAll(() async {
+      await testConfig.stop();
+    });
+
+    runEncryptedFieldAdapterTests(
+      'DBPostgreSQLAdapter',
+      (p) => DBPostgreSQLAdapter(
+        dbName,
+        dbUser,
+        password: dbPass,
+        port: dbPort,
+        parentRepositoryProvider: p,
+        generateTables: true,
+      ),
+      clearTable: true,
+    );
+  });
 }
 
 Future<bool> _runTest(

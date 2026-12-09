@@ -8,105 +8,24 @@ import 'dart:typed_data';
 
 import 'package:bones_api/bones_api.dart';
 import 'package:bones_api/bones_api_db_sqlite.dart';
-import 'package:logging/logging.dart' as logging;
 import 'package:test/test.dart';
+
+import 'bones_api_entity_field_encryption_tests_base.dart';
 
 /// `EntityField.encrypted()` (encrypted by `DBRepositoryAdapter`, decrypted
 /// by `DBEntityRepository.resolveEntities`) and `EntityFieldCipherAESGCM`.
 
-/// An entity with an encrypted field ([secret]) and a plain one ([holder]).
-class _Card extends Entity {
-  int? id;
-  String holder;
-  String? secret;
-
-  _Card({this.id, this.holder = '', this.secret});
-
-  @override
-  String get idFieldName => 'id';
-
-  @override
-  List<String> get fieldsNames => const ['id', 'holder', 'secret'];
-
-  @override
-  V? getField<V>(String key) => switch (key) {
-    'id' => id as V?,
-    'holder' => holder as V?,
-    'secret' => secret as V?,
-    _ => null,
-  };
-
-  @override
-  TypeInfo? getFieldType(String key) => switch (key) {
-    'id' => TypeInfo.tInt,
-    'holder' || 'secret' => TypeInfo.tString,
-    _ => null,
-  };
-
-  @override
-  List<EntityAnnotation>? getFieldEntityAnnotations(String key) =>
-      key == 'secret' ? const [EntityField.encrypted()] : null;
-
-  @override
-  void setField<V>(String key, V? value) {
-    switch (key) {
-      case 'id':
-        id = value as int?;
-      case 'holder':
-        holder = value as String;
-      case 'secret':
-        secret = value as String?;
-    }
-  }
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'holder': holder,
-    'secret': secret,
-  };
-
-  /// Its JSON, as often done: with the plain [secret] (never to be logged).
-  @override
-  String toString() => 'Card${toJson()}';
-}
-
-/// A provider with the `card` repository of [adapter].
-class _Provider extends EntityRepositoryProvider {
-  late final DBAdapter adapter;
-  late final DBEntityRepository<_Card> cardRepository;
-
-  _Provider(DBAdapter Function(_Provider p) adapterFactory) {
-    adapter = adapterFactory(this);
-
-    var entityHandler = GenericEntityHandler<_Card>(
-      instantiatorDefault: _Card.new,
-      sampleEntity: _Card(),
-    );
-
-    cardRepository = adapter is DBSQLAdapter
-        ? DBSQLEntityRepository<_Card>(
-            adapter as DBSQLAdapter,
-            'card',
-            entityHandler,
-          )
-        : DBEntityRepository<_Card>(adapter, 'card', entityHandler);
-
-    addTearDown(() {
-      adapter.close();
-      close();
-    });
-  }
-}
-
-/// An [APIRoot] with the `card` repository ([_Provider]) and [apiConfig].
+/// An [APIRoot] with the `card` repository ([EncryptedCardProvider]) and
+/// [apiConfig].
 class _Root extends APIRoot {
   _Root(String name, Map<String, dynamic> apiConfig)
     : super(name, '1.0', apiConfig: apiConfig);
 
   @override
   FutureOr<List<EntityRepositoryProvider>> loadEntityRepositoryProviders() => [
-    _Provider((p) => DBSQLMemoryAdapter(parentRepositoryProvider: p)),
+    EncryptedCardProvider(
+      (p) => DBSQLMemoryAdapter(parentRepositoryProvider: p),
+    ),
   ];
 
   @override
@@ -116,7 +35,7 @@ class _Root extends APIRoot {
 /// An [APIRoot] with an [APIDBModule] (its `dump`) over [provider] (the
 /// `card` repository).
 class _DumpRoot extends APIRoot {
-  final _Provider provider = _Provider(
+  final EncryptedCardProvider provider = EncryptedCardProvider(
     (p) => DBSQLMemoryAdapter(parentRepositoryProvider: p),
   );
 
@@ -132,12 +51,12 @@ class _DumpRoot extends APIRoot {
   Set<APIModule> loadModules() => {APIDBModule(this, onlyOnDevelopment: false)};
 }
 
-/// An entity referencing a [_Card] (its encrypted field reached by a
+/// An entity referencing a [EncryptedCard] (its encrypted field reached by a
 /// reference path: `card.secret`).
 class _Wallet extends Entity {
   int? id;
   String name;
-  _Card? card;
+  EncryptedCard? card;
 
   _Wallet({this.id, this.name = '', this.card});
 
@@ -159,7 +78,7 @@ class _Wallet extends Entity {
   TypeInfo? getFieldType(String key) => switch (key) {
     'id' => TypeInfo.tInt,
     'name' => TypeInfo.tString,
-    'card' => TypeInfo<_Card>.fromType(_Card),
+    'card' => TypeInfo<EncryptedCard>.fromType(EncryptedCard),
     _ => null,
   };
 
@@ -171,7 +90,7 @@ class _Wallet extends Entity {
       case 'name':
         name = value as String;
       case 'card':
-        card = value as _Card?;
+        card = value as EncryptedCard?;
     }
   }
 
@@ -182,18 +101,18 @@ class _Wallet extends Entity {
 /// A provider with the `card` and `wallet` repositories (SQL memory).
 class _WalletProvider extends EntityRepositoryProvider {
   late final DBSQLMemoryAdapter adapter;
-  late final DBSQLEntityRepository<_Card> cardRepository;
+  late final DBSQLEntityRepository<EncryptedCard> cardRepository;
   late final DBSQLEntityRepository<_Wallet> walletRepository;
 
   _WalletProvider() {
     adapter = DBSQLMemoryAdapter(parentRepositoryProvider: this);
 
-    cardRepository = DBSQLEntityRepository<_Card>(
+    cardRepository = DBSQLEntityRepository<EncryptedCard>(
       adapter,
       'card',
-      GenericEntityHandler<_Card>(
-        instantiatorDefault: _Card.new,
-        sampleEntity: _Card(),
+      GenericEntityHandler<EncryptedCard>(
+        instantiatorDefault: EncryptedCard.new,
+        sampleEntity: EncryptedCard(),
       ),
     );
 
@@ -303,39 +222,6 @@ Future<bool> _initializeRoot(APIRoot root) async {
   }
 }
 
-/// The log records (their messages and errors) while running [f]: to check
-/// that no secret is logged.
-Future<String> _capturedLogs(Future<void> Function() f) async {
-  var logs = StringBuffer();
-  var subscription = logging.Logger.root.onRecord.listen((r) {
-    logs
-      ..writeln(r.message)
-      ..writeln(r.error ?? '');
-  });
-  try {
-    await f();
-  } finally {
-    await subscription.cancel();
-  }
-  return '$logs';
-}
-
-Uint8List _key(int seed) => Uint8List.fromList(List.generate(32, (i) => seed));
-
-EntityFieldCipherAESGCM _cipher({String keyId = 'k1', int seed = 1}) =>
-    EntityFieldCipherAESGCM(keys: {keyId: _key(seed)}, currentKeyId: keyId);
-
-/// An [EntityFieldCipherException], also wrapped by an adapter's exception
-/// (e.g. `DBSQLMemoryAdapterException`, with it as the parent error).
-final _throwsCipherError = throwsA(
-  predicate(
-    (e) =>
-        e is EntityFieldCipherException ||
-        '$e'.contains('EntityFieldCipherException'),
-    'an EntityFieldCipherException',
-  ),
-);
-
 void main() {
   // The cipher and `allowPlainStorage` are globals: restored after each test.
   late EntityFieldCipher? cipherBefore;
@@ -351,7 +237,7 @@ void main() {
 
   group('EntityFieldCipherAESGCM', () {
     test('round trip', () {
-      var cipher = _cipher();
+      var cipher = encryptionTestCipher();
       var plain = '{"card_number":"4111111111111111","cvv":"123"}';
 
       var encrypted = cipher.encrypt(plain, aad: 'card.secret');
@@ -373,7 +259,7 @@ void main() {
     });
 
     test('another `aad`, key or a tampered value: not decrypted', () {
-      var cipher = _cipher();
+      var cipher = encryptionTestCipher();
       var encrypted = cipher.encrypt('secret', aad: 'card.secret');
 
       expect(
@@ -382,12 +268,16 @@ void main() {
       );
 
       expect(
-        () => _cipher(seed: 2).decrypt(encrypted, aad: 'card.secret'),
+        () =>
+            encryptionTestCipher(seed: 2)
+                .decrypt(encrypted, aad: 'card.secret'),
         throwsA(isA<EntityFieldCipherException>()),
       );
 
       expect(
-        () => _cipher(keyId: 'k2').decrypt(encrypted, aad: 'card.secret'),
+        () =>
+            encryptionTestCipher(keyId: 'k2')
+                .decrypt(encrypted, aad: 'card.secret'),
         throwsA(
           isA<EntityFieldCipherException>().having(
             (e) => e.message,
@@ -419,11 +309,11 @@ void main() {
     });
 
     test('key rotation', () {
-      var cipher1 = _cipher();
+      var cipher1 = encryptionTestCipher();
       var encrypted1 = cipher1.encrypt('old', aad: 'a');
 
       var cipher2 = EntityFieldCipherAESGCM(
-        keys: {'k1': _key(1), 'k2': _key(2)},
+        keys: {'k1': encryptionTestKey(1), 'k2': encryptionTestKey(2)},
         currentKeyId: 'k2',
       );
 
@@ -448,20 +338,23 @@ void main() {
       );
       expect(
         () => EntityFieldCipherAESGCM(
-          keys: {'k:1': _key(1)},
+          keys: {'k:1': encryptionTestKey(1)},
           currentKeyId: 'k:1',
         ),
         throwsArgumentError,
       );
       expect(
-        () => EntityFieldCipherAESGCM(keys: {'k1': _key(1)}, currentKeyId: 'x'),
+        () => EntityFieldCipherAESGCM(
+          keys: {'k1': encryptionTestKey(1)},
+          currentKeyId: 'x',
+        ),
         throwsArgumentError,
       );
     });
 
     test('fromConfig', () {
-      var k1 = base64.encode(_key(1));
-      var k2 = base64.encode(_key(2));
+      var k1 = base64.encode(encryptionTestKey(1));
+      var k2 = base64.encode(encryptionTestKey(2));
 
       var cipher = EntityFieldCipherAESGCM.fromConfig({
         'current': 'k2',
@@ -503,7 +396,9 @@ void main() {
     });
 
     test('encryptedLength', () {
-      var cipher = _cipher(keyId: 'k' * EntityFieldCipherAESGCM.keyIdMaxLength);
+      var cipher = encryptionTestCipher(
+        keyId: 'k' * EntityFieldCipherAESGCM.keyIdMaxLength,
+      );
       for (var n in [0, 1, 10, 100, 255]) {
         var plain = '€' * n; // 3 bytes per character.
         expect(
@@ -531,9 +426,9 @@ void main() {
     });
 
     test('encryptedFields', () {
-      var entityHandler = GenericEntityHandler<_Card>(
-        instantiatorDefault: _Card.new,
-        sampleEntity: _Card(),
+      var entityHandler = GenericEntityHandler<EncryptedCard>(
+        instantiatorDefault: EncryptedCard.new,
+        sampleEntity: EncryptedCard(),
       );
       expect(entityHandler.encryptedFields(), equals({'secret'}));
     });
@@ -546,7 +441,7 @@ void main() {
       var root = _Root('enc-config', {
         'entity_field_encryption': {
           'current': 'k1',
-          'keys': {'k1': base64.encode(_key(1))},
+          'keys': {'k1': base64.encode(encryptionTestKey(1))},
         },
       });
 
@@ -558,7 +453,7 @@ void main() {
     });
 
     test('the keys are masked in the config\'s `toString`', () {
-      var key = base64.encode(_key(7));
+      var key = base64.encode(encryptionTestKey(7));
       var config = APIConfig({
         'entity_field_encryption': {
           'current': 'k7',
@@ -607,14 +502,16 @@ void main() {
       var root = _DumpRoot('enc-dump', {
         'entity_field_encryption': {
           'current': 'k1',
-          'keys': {'k1': base64.encode(_key(1))},
+          'keys': {'k1': base64.encode(encryptionTestKey(1))},
         },
       });
       expect(await _initializeRoot(root), isTrue);
 
       var repo = root.provider.cardRepository;
-      await repo.store(_Card(id: 1, holder: 'Joe', secret: 'TOPSECRET'));
-      await repo.store(_Card(id: 2, holder: 'Ann'));
+      await repo.store(
+        EncryptedCard(id: 1, holder: 'Joe', secret: 'TOPSECRET'),
+      );
+      await repo.store(EncryptedCard(id: 2, holder: 'Ann'));
 
       var module = root.getModule('db') as APIDBModule;
 
@@ -639,7 +536,7 @@ void main() {
       // Without a cipher the encrypted values can't be loaded: no dump.
       var cipher = EntityFieldCipher.global;
       EntityFieldCipher.global = null;
-      await expectLater(dumpCards, _throwsCipherError);
+      await expectLater(dumpCards, throwsEntityFieldCipherError);
 
       // (Its encrypted value deleted with the cipher: it's loaded.)
       EntityFieldCipher.global = cipher;
@@ -648,7 +545,9 @@ void main() {
       // Development, no cipher, a value stored plain: removed (not in clear).
       EntityFieldCipher.global = null;
       EntityFieldCipher.allowPlainStorage = true;
-      await repo.store(_Card(id: 3, holder: 'Bob', secret: 'PLAINSECRET'));
+      await repo.store(
+        EncryptedCard(id: 3, holder: 'Bob', secret: 'PLAINSECRET'),
+      );
       var cards2 = await dumpCards();
       expect(cards2.map((c) => c['secret']), equals([null, null]));
       expect('$cards2', isNot(contains('PLAINSECRET')));
@@ -660,7 +559,7 @@ void main() {
       var root = _Root('enc-isolate-copy', {
         'entity_field_encryption': {
           'current': 'k1',
-          'keys': {'k1': base64.encode(_key(1))},
+          'keys': {'k1': base64.encode(encryptionTestKey(1))},
         },
       });
       // Not initialized: an initialized root with repositories isn't
@@ -727,15 +626,15 @@ void main() {
   });
 
   test('through a reference (`card.secret`): only by null or empty', () async {
-    EntityFieldCipher.global = _cipher();
+    EntityFieldCipher.global = encryptionTestCipher();
 
     var p = _WalletProvider();
     await p.adapter.ensureInitialized();
 
-    var card = _Card(holder: 'Joe', secret: 's1');
+    var card = EncryptedCard(holder: 'Joe', secret: 's1');
     await p.walletRepository.store(_Wallet(name: 'w1', card: card));
 
-    var card2 = _Card(holder: 'Ann');
+    var card2 = EncryptedCard(holder: 'Ann');
     await p.walletRepository.store(_Wallet(name: 'w2', card: card2));
 
     Future<List<String>> walletsBy(String query, [List? parameters]) async =>
@@ -777,308 +676,21 @@ void main() {
     );
   });
 
-  final adapters = <String, DBAdapter Function(_Provider p)>{
-    'DBSQLMemoryAdapter': (p) =>
-        DBSQLMemoryAdapter(parentRepositoryProvider: p),
-    'DBSQLiteAdapter': (p) => DBSQLiteAdapter(
+  // The adapter tests (shared with the PostgreSQL and MySQL tests):
+  runEncryptedFieldAdapterTests(
+    'DBSQLMemoryAdapter',
+    (p) => DBSQLMemoryAdapter(parentRepositoryProvider: p),
+  );
+  runEncryptedFieldAdapterTests(
+    'DBSQLiteAdapter',
+    (p) => DBSQLiteAdapter(
       sqliteMemoryPath,
       parentRepositoryProvider: p,
       generateTables: true,
     ),
-    'DBObjectMemoryAdapter': (p) =>
-        DBObjectMemoryAdapter(parentRepositoryProvider: p),
-  };
-
-  for (var e in adapters.entries) {
-    group('${e.key}: encrypted field', () {
-      test('stored encrypted, loaded decrypted', () async {
-        EntityFieldCipher.global = _cipher();
-
-        var p = _Provider(e.value);
-        await p.adapter.ensureInitialized();
-        var repo = p.cardRepository;
-
-        // Explicit IDs: the object adapters don't generate them.
-        var id = await repo.store(
-          _Card(id: 1, holder: 'Joe', secret: '4111-123'),
-        );
-
-        var card = await repo.selectByID(id);
-        expect(card!.holder, equals('Joe'));
-        expect(card.secret, equals('4111-123'));
-
-        // An update encrypts again:
-        card.secret = '5500-456';
-        await repo.store(card);
-        expect((await repo.selectByID(id))!.secret, equals('5500-456'));
-
-        // `null` and empty: stored as is.
-        var idNull = await repo.store(_Card(id: 2, holder: 'Ann'));
-        var idEmpty = await repo.store(_Card(id: 3, holder: 'Bob', secret: ''));
-        expect((await repo.selectByID(idNull))!.secret, isNull);
-        expect((await repo.selectByID(idEmpty))!.secret, isEmpty);
-
-        // Stored encrypted: not loaded with another key, nor with no
-        // cipher.
-        EntityFieldCipher.global = _cipher(seed: 9);
-        await expectLater(
-          () async => await repo.selectByID(id),
-          _throwsCipherError,
-        );
-
-        EntityFieldCipher.global = null;
-        await expectLater(
-          () async => await repo.selectByID(id),
-          _throwsCipherError,
-        );
-
-        // A plain (unencrypted) field loads with no cipher:
-        expect((await repo.selectByID(idNull))!.holder, equals('Ann'));
-      });
-
-      test('no cipher: not stored (unless allowPlainStorage)', () async {
-        EntityFieldCipher.global = null;
-        EntityFieldCipher.allowPlainStorage = false;
-
-        var p = _Provider(e.value);
-        await p.adapter.ensureInitialized();
-        var repo = p.cardRepository;
-
-        await expectLater(
-          () async =>
-              await repo.store(_Card(id: 1, holder: 'Joe', secret: 's')),
-          _throwsCipherError,
-        );
-
-        // Nothing secret: stored.
-        var id = await repo.store(_Card(id: 2, holder: 'Ann'));
-        expect((await repo.selectByID(id))!.holder, equals('Ann'));
-      });
-
-      test('a plain value starting with `enc:`: encrypted', () async {
-        var cipher = EntityFieldCipher.global = _cipher();
-
-        var p = _Provider(e.value);
-        await p.adapter.ensureInitialized();
-        var repo = p.cardRepository;
-
-        // Looks encrypted (the prefix), but isn't: encrypted, and loaded.
-        var id = await repo.store(
-          _Card(id: 1, holder: 'Joe', secret: 'enc:my-secret-123'),
-        );
-        expect((await repo.selectByID(id))!.secret, 'enc:my-secret-123');
-        expect((await repo.selectAll()).map((c) => c.secret), [
-          'enc:my-secret-123',
-        ]);
-
-        // A value already encrypted for this field (e.g. a dump of the
-        // stored values): stored as is, not encrypted twice.
-        var encrypted = cipher.encrypt('s2', aad: 'card.secret');
-        var id2 = await repo.store(
-          _Card(id: 2, holder: 'Ann', secret: encrypted),
-        );
-        expect((await repo.selectByID(id2))!.secret, equals('s2'));
-      });
-
-      test('plain values: loaded, then encryptPlainFields', () async {
-        // No cipher (development): stored plain.
-        EntityFieldCipher.global = null;
-        EntityFieldCipher.allowPlainStorage = true;
-
-        var p = _Provider(e.value);
-        await p.adapter.ensureInitialized();
-        var repo = p.cardRepository;
-
-        var id1 = await repo.store(_Card(id: 1, holder: 'Joe', secret: 's1'));
-        var id2 = await repo.store(_Card(id: 2, holder: 'Ann', secret: 's2'));
-        var id3 = await repo.store(_Card(id: 3, holder: 'Bob'));
-
-        await expectLater(
-          () async => await repo.encryptPlainFields(),
-          throwsStateError,
-        );
-
-        EntityFieldCipher.global = _cipher();
-
-        // The plain values load as is:
-        expect((await repo.selectByID(id1))!.secret, equals('s1'));
-
-        // A store of an unchanged entity doesn't encrypt it:
-        await repo.store((await repo.selectByID(id1))!);
-
-        expect(await repo.encryptPlainFields(batchSize: 1), equals(2));
-        expect(await repo.encryptPlainFields(), equals(0));
-
-        expect((await repo.selectByID(id1))!.secret, equals('s1'));
-        expect((await repo.selectByID(id2))!.secret, equals('s2'));
-        expect((await repo.selectByID(id3))!.secret, isNull);
-
-        // Now stored encrypted:
-        EntityFieldCipher.global = null;
-        await expectLater(
-          () async => await repo.selectByID(id1),
-          _throwsCipherError,
-        );
-      });
-
-      test('a store error: the plain value not logged', () async {
-        var p = _Provider(e.value);
-        await p.adapter.ensureInitialized();
-        var repo = p.cardRepository;
-
-        // No cipher, not in development: the store fails.
-        EntityFieldCipher.global = null;
-        EntityFieldCipher.allowPlainStorage = false;
-
-        Object? error;
-        var logs = await _capturedLogs(() async {
-          try {
-            await repo.store(_Card(id: 5, holder: 'Joe', secret: 'TOPSECRET'));
-          } catch (e) {
-            error = e;
-          }
-        });
-
-        expect(error, isNotNull);
-        expect('$error', isNot(contains('TOPSECRET')));
-        // Logged by the SQL repositories (masked: `_Card#5`), never with the
-        // value (the object adapters don't log it):
-        if (e.key != 'DBObjectMemoryAdapter') {
-          expect(logs, contains('_Card#5'));
-        }
-        expect(logs, isNot(contains('TOPSECRET')));
-      });
-
-      // `DBObjectMemoryAdapter` has no query by field (only by ID).
-      if (e.key != 'DBObjectMemoryAdapter') {
-        test('a rejected query: the condition not logged', () async {
-          EntityFieldCipher.global = _cipher();
-
-          var p = _Provider(e.value);
-          await p.adapter.ensureInitialized();
-          var repo = p.cardRepository;
-
-          await repo.store(_Card(id: 1, holder: 'Joe', secret: 's1'));
-
-          var queries = <Future<Object?> Function()>[
-            () async => await repo.selectByQuery('secret == "TOPSECRET"'),
-            () async => await repo.selectByQuery(
-              'secret == ?',
-              parameters: ['TOPSECRET'],
-            ),
-            () async => await repo.selectByQuery(
-              'holder == "x" || secret == ?',
-              parameters: ['TOPSECRET'],
-            ),
-            () async => await repo.selectIDsByQuery<int>(
-              'secret == ?',
-              parameters: ['TOPSECRET'],
-            ),
-            () async => await repo.countByQuery(
-              'secret == ?',
-              parameters: ['TOPSECRET'],
-            ),
-            () async => await repo.deleteByQuery(
-              'secret == ?',
-              parameters: ['TOPSECRET'],
-            ),
-          ];
-
-          for (var query in queries) {
-            Object? error;
-            var logs = await _capturedLogs(() async {
-              try {
-                await query();
-              } catch (e) {
-                error = e;
-              }
-            });
-            expect(error, isA<EncryptedFieldConditionError>());
-            expect('$error', isNot(contains('TOPSECRET')));
-            expect(logs, isNot(contains('TOPSECRET')));
-          }
-
-          // Nothing deleted:
-          expect((await repo.selectByID(1))?.secret, equals('s1'));
-        });
-        test('queryable only by null or empty', () async {
-          EntityFieldCipher.global = _cipher();
-
-          var p = _Provider(e.value);
-          await p.adapter.ensureInitialized();
-          var repo = p.cardRepository;
-
-          await repo.store(_Card(id: 1, holder: 'Joe', secret: 's1'));
-          await repo.store(_Card(id: 2, holder: 'Ann'));
-          await repo.store(_Card(id: 3, holder: 'Bob', secret: ''));
-
-          expect(
-            (await repo.selectByQuery(
-              'holder == ?',
-              parameters: ['Joe'],
-            )).map((c) => c.secret),
-            equals(['s1']),
-          );
-
-          Future<List<int?>> idsBy(String query, [Object? parameters]) async =>
-              (await repo.selectByQuery(
-                query,
-                parameters: parameters,
-              )).map((c) => c.id).toList()..sort();
-
-          expect(await idsBy('secret == null'), equals([2]));
-          expect(await idsBy('secret == ?', [null]), equals([2]));
-          expect(await idsBy('secret == ""'), equals([3]));
-          expect(await idsBy('secret == ?', ['']), equals([3]));
-          expect(await idsBy('secret != null'), equals([1, 3]));
-          // A negated condition also matches a `NULL` (as for any field):
-          expect(await idsBy('secret != ""'), equals([1, 2]));
-          expect(await idsBy('secret =~ [null, ""]'), equals([2, 3]));
-          expect(
-            await idsBy('secret =~ ?', [
-              [null, ''],
-            ]),
-            equals([2, 3]),
-          );
-          expect(await idsBy('secret !~ [null, ""]'), equals([1]));
-
-          Matcher throwsEncryptedFieldError(String secret) => throwsA(
-            isA<ConditionEncodingError>().having(
-              (e) => e.toString(),
-              'message',
-              allOf(contains('encrypted field'), isNot(contains(secret))),
-            ),
-          );
-
-          await expectLater(
-            () async => await idsBy('secret == ?', ['s1']),
-            throwsEncryptedFieldError('s1'),
-          );
-          await expectLater(
-            () async => await idsBy('secret == "s1"'),
-            throwsEncryptedFieldError('s1'),
-          );
-          await expectLater(
-            () async => await idsBy('secret != ?', ['s1']),
-            throwsEncryptedFieldError('s1'),
-          );
-          await expectLater(
-            () async => await idsBy('secret =~ [null, "s1"]'),
-            throwsEncryptedFieldError('s1'),
-          );
-          await expectLater(
-            () async => await idsBy('secret =~ ?', [
-              ['', 's1'],
-            ]),
-            throwsEncryptedFieldError('s1'),
-          );
-          // Only an equality, even with an empty value:
-          await expectLater(
-            () async => await idsBy('secret > ""'),
-            throwsEncryptedFieldError('s1'),
-          );
-        });
-      }
-    });
-  }
+  );
+  runEncryptedFieldAdapterTests(
+    'DBObjectMemoryAdapter',
+    (p) => DBObjectMemoryAdapter(parentRepositoryProvider: p),
+  );
 }

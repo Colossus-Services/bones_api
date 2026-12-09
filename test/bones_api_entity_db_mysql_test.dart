@@ -6,6 +6,7 @@ import 'package:bones_api/bones_api_test_mysql.dart';
 import 'package:test/test.dart';
 
 import 'bones_api_entity_db_tests_base.dart';
+import 'bones_api_entity_field_encryption_tests_base.dart';
 
 final dbUser = 'myuser';
 final dbPass = 'mypass';
@@ -46,6 +47,41 @@ Future<void> main() async {
   await _runTest(true, true, false, false);
   await _runTest(true, true, true, false);
   await _runTest(true, true, true, true);
+
+  _runEncryptedFieldTests();
+}
+
+/// The `EntityField.encrypted()` tests ([runEncryptedFieldAdapterTests]) on
+/// a MySQL container of their own (a `card` table generated: its encrypted
+/// column a `VARCHAR(...) CHARACTER SET ascii`).
+void _runEncryptedFieldTests() {
+  var testConfig = MySQLTestConfig(generateTables: true, checkTables: false);
+  late int dbPort;
+
+  group('MySQL', () {
+    setUpAll(() async {
+      expect(await testConfig.start(), isTrue, reason: 'Container start');
+      dbPort = await testConfig.dbPort;
+    });
+
+    tearDownAll(() async {
+      await testConfig.stop();
+    });
+
+    runEncryptedFieldAdapterTests(
+      'DBMySQLAdapter',
+      (p) => DBMySQLAdapter(
+        dbName,
+        dbUser,
+        password: dbPass,
+        host: '127.0.0.1',
+        port: dbPort,
+        parentRepositoryProvider: p,
+        generateTables: true,
+      ),
+      clearTable: true,
+    );
+  });
 }
 
 Future<bool> _runTest(
