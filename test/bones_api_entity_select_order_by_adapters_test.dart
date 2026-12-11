@@ -1,4 +1,8 @@
+// The directory adapter (`dart:io`): VM only.
+@TestOn('vm')
 @Tags(['entities'])
+library;
+
 import 'dart:io';
 
 import 'package:bones_api/bones_api.dart';
