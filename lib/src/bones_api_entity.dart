@@ -4010,6 +4010,34 @@ int compareFieldValues(Object? v1, Object? v2) {
   return compareEntityIDs(v1, v2);
 }
 
+/// The value [compareFieldValues] orders by for a stored [value] of a field
+/// of [fieldType], for the adapters that order rows in Dart from their
+/// stored form (`DBSQLMemoryAdapter`'s SQL values, the `DBObjectAdapter`s'
+/// JSON): a [DateTime] or a number type ([Decimal], [DynamicNumber],
+/// [DynamicInt], [double], [num], [BigInt]) may be stored as a [String] that
+/// doesn't sort as its value (`"10"` < `"9.5"`, a time zone offset), so it's
+/// parsed back. An enum's stored name is already the SQL order. Anything
+/// else (or an unknown [fieldType]) is compared as stored.
+Object? toOrderFieldValue(Object? value, Type? fieldType) {
+  if (value == null || fieldType == null) return value;
+
+  if (fieldType == DateTime) {
+    return value is DateTime ? value : TypeParser.parseDateTime(value) ?? value;
+  }
+
+  if (value is String &&
+      (fieldType == Decimal ||
+          fieldType == DynamicNumber ||
+          fieldType == DynamicInt ||
+          fieldType == double ||
+          fieldType == num ||
+          fieldType == BigInt)) {
+    return Decimal.from(value) ?? value;
+  }
+
+  return value;
+}
+
 /// Parses the ISO-8601 UTC format of `DateTime.toUtc().toIso8601String()`
 /// (how `DBSQLiteAdapter` stores a `DateTime`), without a regular
 /// expression: `YYYY-MM-DD(T| )HH:MM:SS[.f]Z`, with 1 to 6 fraction digits.

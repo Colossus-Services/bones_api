@@ -16,8 +16,14 @@ had to load every row and sort in Dart.
   - The field is resolved by `EntityHandler.resolveOrderByField` (its name or
     its column's: `createdAt` / `created_at`), and must be a scalar (number,
     string, date, enum, bool). An unknown field, a reference to another
-    entity, a collection or an encrypted field (`EntityField.encrypted()`)
-    throws an `ArgumentError`.
+    entity or a collection throws an `ArgumentError`, and so does an
+    encrypted field (`EntityField.encrypted()`) on every adapter
+    (`DBEntityRepository.resolveSelectOrderBy`).
+  - Strings follow each engine's collation: in memory, in the object
+    adapters and in SQLite (`BINARY`) by code unit (`'B' < 'a'`); in
+    PostgreSQL and MySQL by the column's collation (MySQL's default `_ci`
+    ignores case). An enum is ordered by its name: a MySQL `ENUM` column
+    orders by its declared values, which bones_api declares sorted.
 - SQL: `ORDER BY <column>, <id>` (`SQL.orderByColumn`,
   `SQLDialect.orderByFieldSQL`). How `NULL` is made the largest value is per
   dialect (`SQLDialect.nullsOrdering`, `SQLNullsOrdering`):
@@ -31,15 +37,25 @@ had to load every row and sort in Dart.
   `IterableEntityRepository`): `applySelectOrderAndPagination` takes an
   `orderByGetter`, and `compareFieldValues` compares as the SQL engines do
   (an enum by name, `false` before `true`, numbers of different types by
-  value). The object adapters parse the stored JSON of a `DateTime` or a
-  `Decimal` field before comparing it.
+  value). `toOrderFieldValue` parses a stored `DateTime` or number `String`
+  (`DBSQLMemoryAdapter`'s SQL values, the object adapters' JSON) back by the
+  field's type before comparing it: `-2 < 9.5 < 10`, not as text.
 - `APIDBModule`: the `ORDER_BY=<field>` directive (kept in the pagination
   links; an invalid one is an error response).
+- **Subclasses outside the package**: the overrides of these methods must
+  add the optional `String? orderBy` parameter to compile:
+  `EntitySource`/`EntityRepository` `select`, `selectIDsBy`, `selectAll`
+  (also of `IterableEntityRepository`); `DBAdapter` `doSelectByIDs`,
+  `doSelectAll`; `DBRelationalAdapter` `doSelect`, `doSelectIDsBy`;
+  `DBSQLAdapter` `generateSelectSQL`, `generateSelectIDsSQL`. A custom
+  adapter that orders rows in Dart from `SQL.orderByID` must also honor
+  `SQL.orderByColumn`.
 - Tests: the SQL of each dialect, `compareFieldValues`, the ordering by a
   `Decimal`, an enum and a bool with every pagination form, the snake_case
   column, the to-many `JOIN`, and the refused fields, on memory, SQLite,
-  PostgreSQL and MySQL (`bones_api_entity_db_tests_base`), and on the object
-  adapters.
+  PostgreSQL and MySQL (`bones_api_entity_db_tests_base`); a `Decimal` by
+  value on `DBSQLMemoryAdapter` and the object adapters; an encrypted field
+  refused on every adapter (`bones_api_entity_field_encryption_tests_base`).
 
 ## 1.41.2
 

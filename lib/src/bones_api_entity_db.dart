@@ -1865,6 +1865,33 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
   List<O> _singleResult(O? res, int? offset) =>
       res != null && (offset == null || offset <= 0) ? <O>[res] : <O>[];
 
+  /// Resolves the `orderBy` of a select of this repository: the entity field
+  /// it names ([EntityHandler.resolveOrderByField]), refused (an
+  /// [ArgumentError]) when it's an encrypted field of this repository
+  /// (`EntityField.encrypted()`): its stored ciphertext has no meaningful
+  /// order, on any adapter. `null` without [orderBy].
+  ///
+  /// Called by every select of this repository and of
+  /// [DBRelationalEntityRepository] before the adapter: the adapters receive
+  /// a valid entity field name.
+  @protected
+  String? resolveSelectOrderBy(String? orderBy) {
+    if (orderBy == null) return null;
+
+    var field = entityHandler.resolveOrderByField(orderBy);
+
+    if (repositoryAdapter.fieldsEncryption?.encryptedFieldOf(field) != null) {
+      throw ArgumentError.value(
+        orderBy,
+        'orderBy',
+        "Can't order by the encrypted field `$field` "
+            "(`EntityField.encrypted()`) of `$name`",
+      );
+    }
+
+    return field;
+  }
+
   /// {@macro bones_api.select_pagination}
   @override
   FutureOr<Iterable<O>> select(
@@ -1882,9 +1909,8 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     EntityResolutionRules? resolutionRules,
   }) {
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
-    // Validated here, for every matcher, and handed to the adapter as the
-    // entity field name (see `EntityHandler.resolveOrderByField`):
-    if (orderBy != null) orderBy = entityHandler.resolveOrderByField(orderBy);
+    // Validated here, for every matcher (see [resolveSelectOrderBy]):
+    orderBy = resolveSelectOrderBy(orderBy);
 
     if (matcher is ConditionID) {
       // A single row: only a positive `offset` can change the result.
@@ -1967,6 +1993,8 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     String? orderBy,
   }) {
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
+    // Validated for every matcher, as [select] does:
+    orderBy = resolveSelectOrderBy(orderBy);
 
     if (matcher is ConditionID) {
       var id = matcher.resolveIDValue(

@@ -822,7 +822,8 @@ The `select*` methods accept `limit`, `offset`, `page`, `orderByID` and
   `NULL` is the largest value (last ascending, first descending) on every
   adapter. It always orders, whatever `orderByID` says. An unknown field, a
   reference to another entity, a collection or an encrypted field throws an
-  `ArgumentError`.
+  `ArgumentError`. Strings follow each engine's collation (in memory and
+  SQLite by code unit; PostgreSQL and MySQL by the column's collation).
 
 ```dart
 // The 20 most recently active conversations of a tenant, page 2:

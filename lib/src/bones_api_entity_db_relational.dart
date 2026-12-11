@@ -478,9 +478,9 @@ class DBRelationalEntityRepository<O extends Object>
     checkNotClosed();
 
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
-    // The entity field (validated, see `EntityHandler.resolveOrderByField`):
-    // the adapter resolves its column.
-    if (orderBy != null) orderBy = entityHandler.resolveOrderByField(orderBy);
+    // The entity field (validated, see [resolveSelectOrderBy]): the adapter
+    // resolves its column.
+    orderBy = resolveSelectOrderBy(orderBy);
 
     var op = TransactionOperationSelect(
       name,
@@ -542,9 +542,9 @@ class DBRelationalEntityRepository<O extends Object>
     checkNotClosed();
 
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
-    // The entity field (validated, see `EntityHandler.resolveOrderByField`):
-    // the adapter resolves its column.
-    if (orderBy != null) orderBy = entityHandler.resolveOrderByField(orderBy);
+    // The entity field (validated, see [resolveSelectOrderBy]): the adapter
+    // resolves its column.
+    orderBy = resolveSelectOrderBy(orderBy);
 
     final (op, resolutionRulesResolved) = newSelectOperation(
       transaction,
