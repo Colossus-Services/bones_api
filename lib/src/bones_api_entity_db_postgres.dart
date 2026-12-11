@@ -168,6 +168,9 @@ class DBPostgreSQLAdapter extends DBSQLAdapter<PostgreSQLConnectionWrapper>
              // reused); from ~1024, values are (by 10–40%).
              maxIDsAsParameters: 512,
              regExpSyntax: SQLRegExpSyntax.postgres,
+             // `NULL` is already the largest value: a plain `ORDER BY`,
+             // which an index can serve.
+             nullsOrdering: SQLNullsOrdering.native,
            ),
            transactions: true,
            transactionAbort: true,

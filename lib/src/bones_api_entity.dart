@@ -1865,6 +1865,56 @@ abstract class EntityHandler<O> with FieldsFromMap, EntityRulesResolver {
 
   TypeInfo? getFieldType(O? o, String key, {bool resolveFiledName = false});
 
+  /// Resolves the `orderBy` parameter of a `select*` ([orderBy]: a field
+  /// name, in any spelling [resolveFiledName] accepts, such as the
+  /// `snake_case` of its column) to the name of the entity field it orders
+  /// by. Shared by every repository and adapter, so they all accept and
+  /// refuse the same fields.
+  ///
+  /// Throws an [ArgumentError] when [orderBy] isn't a field of [type], or is
+  /// one that has no order of its own: a reference to another entity
+  /// ([EntityReference], an entity), or a collection (a to-many
+  /// relationship, a [List], a [Map]). Order by such a field's own column
+  /// (e.g. its ID) through the referenced entity's repository instead.
+  String resolveOrderByField(String orderBy) {
+    var fieldsNames = this.fieldsNames();
+    var fieldName = resolveFiledName(fieldsNames, orderBy);
+    if (fieldName == null) {
+      throw ArgumentError.value(
+        orderBy,
+        'orderBy',
+        "Not a field of `$type`: $fieldsNames",
+      );
+    }
+
+    var typeInfo = getFieldType(null, fieldName);
+    if (typeInfo != null) {
+      var fieldType = typeInfo.type;
+      // An entity field is one whose type has an `EntityHandler` or a
+      // repository: `isValidEntityType` alone can't tell, since an enum not
+      // registered as a reflected enum also passes it.
+      var isEntityField =
+          isValidEntityType(fieldType) &&
+          (getEntityHandler(type: fieldType) != null ||
+              getEntityRepositoryByType(fieldType) != null);
+
+      if (typeInfo.isEntityReferenceBaseType ||
+          typeInfo.isListEntityOrReference ||
+          TypeParser.isCollectionType(fieldType) ||
+          isEntityField) {
+        throw ArgumentError.value(
+          orderBy,
+          'orderBy',
+          "Field `$fieldName` of `$type` can't be ordered by "
+              "(${typeInfo.toString(withT: false)}): "
+              "only a scalar field (number, string, date, enum, bool) can",
+        );
+      }
+    }
+
+    return fieldName;
+  }
+
   /// Returns the [TypeInfo] of field [key] from [_fieldsTypesCache] (`null`
   /// if not cached yet or not found). With [resolveFiledName], a [key] not
   /// found as is gets resolved against [fieldsNames] (case/format lenient).
@@ -3928,6 +3978,38 @@ int compareEntityIDs(Object? id1, Object? id2) {
   return 0;
 }
 
+/// Compares 2 entity field values, implementing the `orderBy` ordering of
+/// the `select*` methods in the adapters that order in Dart (the in-memory
+/// and object adapters, [IterableEntityRepository]).
+///
+/// Matches how the SQL engines order a column:
+/// - `null` is the largest value (last in [OrderDirection.ascending] order,
+///   as PostgreSQL does natively, and as the generated SQL of the other
+///   dialects is written to do, see [SQLDialect.orderBySQL]).
+/// - An [Enum] by its [Enum.name] (stored as a `VARCHAR`).
+/// - A [bool]: `false` before `true`.
+/// - Numbers of different types ([int], [double], [DynamicNumber]) by value.
+/// - Otherwise as [compareEntityIDs] ([num], [String], or [Comparable]s of
+///   the same type, such as [DateTime]; `0` for anything else).
+int compareFieldValues(Object? v1, Object? v2) {
+  if (identical(v1, v2)) return 0;
+
+  if (v1 == null) return v2 == null ? 0 : 1;
+  if (v2 == null) return -1;
+
+  if (v1 is Enum && v2 is Enum) return v1.name.compareTo(v2.name);
+  if (v1 is bool && v2 is bool) return v1 == v2 ? 0 : (v1 ? 1 : -1);
+
+  if ((v1 is num || v1 is DynamicNumber) &&
+      (v2 is num || v2 is DynamicNumber) &&
+      v1.runtimeType != v2.runtimeType) {
+    return EntityHandler.valueToDynamicNumber(v1)
+        .compareTo(EntityHandler.valueToDynamicNumber(v2));
+  }
+
+  return compareEntityIDs(v1, v2);
+}
+
 /// Parses the ISO-8601 UTC format of `DateTime.toUtc().toIso8601String()`
 /// (how `DBSQLiteAdapter` stores a `DateTime`), without a regular
 /// expression: `YYYY-MM-DD(T| )HH:MM:SS[.f]Z`, with 1 to 6 fraction digits.
@@ -4070,6 +4152,11 @@ int? resolveSelectOffset({int? page, int? offset, int? limit}) {
 /// the pre-existing call sites disagree: the generated SQL treats it as "no
 /// `LIMIT` clause" (`true`), while the in-memory selects treat it as an empty
 /// result (`false`, the default). Only relevant for a [limit] of exactly `0`.
+///
+/// With [orderByGetter] (the `orderBy` field of a select, resolved by the
+/// caller to a getter of its value) the elements are always ordered: by
+/// that value ([compareFieldValues]), then by ID (the tiebreaker that keeps
+/// the pages stable), both in [orderDirection].
 Iterable<T> applySelectOrderAndPagination<T>(
   Iterable<T> itr,
   Object? Function(T o) idGetter, {
@@ -4077,9 +4164,21 @@ Iterable<T> applySelectOrderAndPagination<T>(
   int? offset,
   bool? orderByID,
   OrderDirection? orderDirection,
+  Object? Function(T o)? orderByGetter,
   bool zeroLimitIsUnlimited = false,
 }) {
-  if (OrderDirection.resolveOrderByID(orderByID, offset)) {
+  if (orderByGetter != null) {
+    var descending = OrderDirection.resolve(orderDirection).isDescending;
+
+    int compare(T a, T b) {
+      var c = compareFieldValues(orderByGetter(a), orderByGetter(b));
+      return c != 0 ? c : compareEntityIDs(idGetter(a), idGetter(b));
+    }
+
+    var sorted = itr.toList();
+    sorted.sort(descending ? (a, b) => compare(b, a) : compare);
+    itr = sorted;
+  } else if (OrderDirection.resolveOrderByID(orderByID, offset)) {
     var descending = OrderDirection.resolve(orderDirection).isDescending;
 
     var sorted = itr.toList();
@@ -4195,6 +4294,11 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
   /// - [orderDirection]: the [OrderDirection] of the ordering,
   ///   [OrderDirection.ascending] by default.
   ///   **Ignored while the ordering is not active** (see [orderByID]).
+  /// - [orderBy]: a field to order by instead of the ID (its name, or its
+  ///   column's name). The ID is added as a tiebreaker, in the same
+  ///   [orderDirection], and `null` is the largest value. Always orders,
+  ///   whatever [orderByID] says. Only a scalar field: see
+  ///   [EntityHandler.resolveOrderByField] (an `ArgumentError` otherwise).
   ///
   /// A query over a to-many relationship returns (and counts, and paginates)
   /// each entity once: with a SQL database, its `JOIN`s are in a subquery of
@@ -4212,6 +4316,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) => selectByQuery(
     query,
     parameters: parameters,
@@ -4223,6 +4328,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     offset: resolveSelectOffset(page: page, offset: offset, limit: 1),
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
   ).resolveMapped((result) => result.firstOrNull);
 
   /// {@macro bones_api.select_pagination}
@@ -4237,6 +4343,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var condition = _parseCache.parseQuery(query);
 
@@ -4250,6 +4357,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -4265,6 +4373,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   });
 
@@ -4280,6 +4389,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var condition = _parseCache.parseQuery(query);
 
@@ -4293,6 +4403,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -4308,6 +4419,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   });
 
   /// {@macro bones_api.select_pagination}
@@ -4318,6 +4430,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   });
 
@@ -4341,6 +4454,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityPaginationListener<O>? onEvent,
   }) => EntityPagination<O>(
@@ -4357,6 +4471,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
       page: page,
       orderByID: orderByID ?? true,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((os) => os.toList()),
   );
 
@@ -4369,6 +4484,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityPaginationListener<O>? onEvent,
   }) => EntityPagination<O>(
@@ -4385,6 +4501,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
       page: page,
       orderByID: orderByID ?? true,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((os) => os.toList()),
   );
 
@@ -4393,6 +4510,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityPaginationListener<O>? onEvent,
   }) => EntityPagination<O>(
@@ -4405,6 +4523,7 @@ abstract class EntitySource<O extends Object> extends EntityAccessor<O> {
       page: page,
       orderByID: orderByID ?? true,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((os) => os.toList()),
   );
 
@@ -6562,6 +6681,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) => selectByQuery(
     query,
@@ -6574,6 +6694,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     offset: resolveSelectOffset(page: page, offset: offset, limit: 1),
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     resolutionRules: resolutionRules,
   ).resolveMapped((result) => result.firstOrNull);
 
@@ -6590,6 +6711,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) {
     checkNotClosed();
@@ -6606,6 +6728,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
       resolutionRules: resolutionRules,
     );
   }
@@ -6623,6 +6746,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     checkNotClosed();
 
@@ -6638,6 +6762,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -6653,6 +6778,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
     EntityPaginationListener<O>? onEvent,
@@ -6670,6 +6796,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
       page: page,
       orderByID: orderByID ?? true,
       orderDirection: orderDirection,
+      orderBy: orderBy,
       resolutionRules: resolutionRules,
     ).resolveMapped((os) => os.toList()),
   );
@@ -6686,6 +6813,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
     EntityPaginationListener<O>? onEvent,
@@ -6703,6 +6831,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
       page: page,
       orderByID: orderByID ?? true,
       orderDirection: orderDirection,
+      orderBy: orderBy,
       resolutionRules: resolutionRules,
     ).resolveMapped((os) => os.toList()),
   );
@@ -6715,6 +6844,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
     EntityPaginationListener<O>? onEvent,
@@ -6728,6 +6858,7 @@ abstract class EntityRepository<O extends Object> extends EntityAccessor<O>
       page: page,
       orderByID: orderByID ?? true,
       orderDirection: orderDirection,
+      orderBy: orderBy,
       resolutionRules: resolutionRules,
     ).resolveMapped((os) => os.toList()),
   );
@@ -9038,6 +9169,7 @@ abstract class IterableEntityRepository<O extends Object>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) {
     checkNotClosed();
@@ -9051,6 +9183,7 @@ abstract class IterableEntityRepository<O extends Object>
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
 
     return trackEntities(os);
@@ -9068,6 +9201,7 @@ abstract class IterableEntityRepository<O extends Object>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     checkNotClosed();
 
@@ -9080,6 +9214,7 @@ abstract class IterableEntityRepository<O extends Object>
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
 
     var ids = entityHandler.getIDs<I>(os);
@@ -9095,6 +9230,7 @@ abstract class IterableEntityRepository<O extends Object>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) {
     checkNotClosed();
@@ -9104,6 +9240,7 @@ abstract class IterableEntityRepository<O extends Object>
       offset: resolveSelectOffset(page: page, offset: offset, limit: limit),
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
 
     return trackEntities(os);
@@ -9551,6 +9688,7 @@ abstract class IterableEntityRepository<O extends Object>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var itr = iterable().where(
       (o) => _matchesEntity(
@@ -9568,6 +9706,7 @@ abstract class IterableEntityRepository<O extends Object>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -9577,12 +9716,14 @@ abstract class IterableEntityRepository<O extends Object>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) => _applyOrderAndPagination(
     iterable(),
     limit: limit,
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
   );
 
   List<O> _applyOrderAndPagination(
@@ -9591,17 +9732,29 @@ abstract class IterableEntityRepository<O extends Object>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
-  }) => applySelectOrderAndPagination(
-    itr,
-    (o) => getID(o, entityHandler: entityHandler),
-    limit: limit,
-    offset: offset,
-    orderByID: orderByID,
-    orderDirection: orderDirection,
-    // Preserves the pre-existing behavior of this repository,
-    // where a `limit` of 0 means "no limit":
-    zeroLimitIsUnlimited: true,
-  ).toList();
+    String? orderBy,
+  }) {
+    // The `orderBy` field, validated and resolved once (see
+    // `EntityHandler.resolveOrderByField`), read from each entity:
+    var orderByField = orderBy == null
+        ? null
+        : entityHandler.resolveOrderByField(orderBy);
+
+    return applySelectOrderAndPagination(
+      itr,
+      (o) => getID(o, entityHandler: entityHandler),
+      limit: limit,
+      offset: offset,
+      orderByID: orderByID,
+      orderDirection: orderDirection,
+      orderByGetter: orderByField == null
+          ? null
+          : (O o) => entityHandler.getField(o, orderByField),
+      // Preserves the pre-existing behavior of this repository,
+      // where a `limit` of 0 means "no limit":
+      zeroLimitIsUnlimited: true,
+    ).toList();
+  }
 
   @override
   Map<String, dynamic> information({bool extended = false}) {

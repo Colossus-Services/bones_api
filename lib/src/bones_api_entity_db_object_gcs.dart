@@ -467,6 +467,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<List<Map<String, dynamic>>, List<R>>? preFinish,
   }) => executeOperation<List<Map<String, dynamic>>, List<R>>(
     op,
@@ -478,6 +479,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ),
     preFinish,
   );
@@ -490,6 +492,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) async {
     var entries = await ids
         .map((id) => _readObject(table, id))
@@ -502,6 +505,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -514,6 +518,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) => executeOperation<Iterable<Map<String, dynamic>>, List<R>>(
     op,
@@ -524,6 +529,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ),
     preFinish,
   );
@@ -535,6 +541,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) async {
     var files = await _listTableFiles(table);
 
@@ -551,6 +558,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 

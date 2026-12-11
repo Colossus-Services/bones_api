@@ -183,6 +183,12 @@ class SQL implements SQLWrapper {
   /// Only applies while the ordering is active. See [orderByID].
   final OrderDirection? orderDirection;
 
+  /// The table column this select is ordered by (the `orderBy` field of
+  /// the select, resolved to its column), then by the ID column, both in
+  /// [orderDirection]. When set, the select is always ordered, whatever
+  /// [orderByID] says. `null` for none.
+  final String? orderByColumn;
+
   final Map<String, String>? returnColumnsAliases;
 
   final String? mainTable;
@@ -243,6 +249,7 @@ class SQL implements SQLWrapper {
     this.offset,
     this.orderByID,
     this.orderDirection,
+    this.orderByColumn,
     required this.mainTable,
     this.relationship,
     this.tablesAliases,
@@ -267,6 +274,7 @@ class SQL implements SQLWrapper {
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderByColumn: orderByColumn,
     mainTable: mainTable,
     relationship: relationship,
     tablesAliases: tablesAliases?.map((k, v) => MapEntry(k, v)),
@@ -3701,7 +3709,9 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
   ///
   /// The `ORDER BY` column is the ID column of the main table, already
   /// resolved by [_generateSQLFrom] (through [TableScheme.idFieldName]) and
-  /// exposed as [EncodingContext.tableFieldID].
+  /// exposed as [EncodingContext.tableFieldID]. With [orderByColumn] (an
+  /// `orderBy` select, see [_resolveOrderByColumn]) it's that column, then
+  /// the ID ([SQLDialect.orderByFieldSQL]), always.
   String _generateSelectTailSQL(
     EncodingContext context,
     String tableAlias, {
@@ -3709,7 +3719,18 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderByColumn,
   }) {
+    if (orderByColumn != null) {
+      return dialect.orderByFieldSQL(
+            tableAlias,
+            orderByColumn,
+            context.tableFieldID ?? 'id',
+            direction: orderDirection,
+          ) +
+          dialect.limitOffsetSQL(limit: limit, offset: offset);
+    }
+
     var tail = '';
 
     // A `limit` of `0` is no `LIMIT` clause here: it doesn't need an order.
@@ -3738,6 +3759,43 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     return tail;
   }
 
+  /// The column of [table] an `orderBy` select orders by: [orderBy] (an
+  /// entity field, already validated by the repository, see
+  /// `EntityHandler.resolveOrderByField`) resolved to its column through
+  /// the [TableScheme] (`createdAt` → `created_at`), or `null` without
+  /// [orderBy]. Used by [generateSelectSQL] and [generateSelectIDsSQL].
+  ///
+  /// Throws an [ArgumentError] when [table] has no such column, or when
+  /// it's an encrypted field (`EntityField.encrypted()`): its stored
+  /// ciphertext has no meaningful order.
+  FutureOr<String?> _resolveOrderByColumn(String table, String? orderBy) {
+    if (orderBy == null) return null;
+
+    return getTableScheme(table).resolveMapped((tableScheme) {
+      if (tableScheme == null) return orderBy;
+
+      var column = tableScheme.resolveTableFieldName(orderBy);
+      if (column == null) {
+        throw ArgumentError.value(
+          orderBy,
+          'orderBy',
+          "Not a column of table `$table`: ${tableScheme.fieldsNames}",
+        );
+      }
+
+      if (isEncryptedField(table, orderBy) || isEncryptedField(table, column)) {
+        throw ArgumentError.value(
+          orderBy,
+          'orderBy',
+          "Can't order by the encrypted field `$orderBy` "
+              "(`EntityField.encrypted()`) of `$table`",
+        );
+      }
+
+      return column;
+    });
+  }
+
   FutureOr<SQL> generateSelectSQL(
     Transaction transaction,
     String entityName,
@@ -3750,8 +3808,9 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
-  }) {
-    return _generateSQLFrom(
+    String? orderBy,
+  }) => _resolveOrderByColumn(table, orderBy).resolveMapped(
+    (orderByColumn) => _generateSQLFrom(
       transaction,
       entityName,
       table,
@@ -3763,6 +3822,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderByColumn: orderByColumn,
       sqlBuilder: (String from, EncodingContext context) {
         var tableAlias = context.resolveEntityAlias(table);
         var q = dialect.elementQuote;
@@ -3773,12 +3833,13 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
           offset: offset,
           orderByID: orderByID,
           orderDirection: orderDirection,
+          orderByColumn: orderByColumn,
         );
         var sql = 'SELECT $q$tableAlias$q.* $from$tail';
         return sql;
       },
-    );
-  }
+    ),
+  );
 
   FutureOr<SQL> generateSelectIDsSQL(
     Transaction transaction,
@@ -3792,8 +3853,9 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
-  }) {
-    return _generateSQLFrom(
+    String? orderBy,
+  }) => _resolveOrderByColumn(table, orderBy).resolveMapped(
+    (orderByColumn) => _generateSQLFrom(
       transaction,
       entityName,
       table,
@@ -3805,6 +3867,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderByColumn: orderByColumn,
       sqlBuilder: (String from, EncodingContext context) {
         var tableAlias = context.resolveEntityAlias(table);
         var tableFieldID = context.tableFieldID ?? 'id';
@@ -3816,14 +3879,15 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
           offset: offset,
           orderByID: orderByID,
           orderDirection: orderDirection,
+          orderByColumn: orderByColumn,
         );
         var sql =
             'SELECT ${dialect.qualifiedColumnSQL(tableAlias, tableFieldID)} '
             'as ${q}id$q $from$tail';
         return sql;
       },
-    );
-  }
+    ),
+  );
 
   FutureOr<SQL> _generateSQLFrom(
     Transaction transaction,
@@ -3837,6 +3901,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderByColumn,
     bool forDelete = false,
     required String Function(String from, EncodingContext context) sqlBuilder,
   }) {
@@ -3903,6 +3968,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderByColumn: orderByColumn,
       );
     });
   }
@@ -4461,6 +4527,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) {
     return generateSelectSQL(
@@ -4472,6 +4539,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((sql) {
       return selectSQL(
         op,
@@ -4491,6 +4559,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) {
     return generateSelectSQL(
@@ -4502,6 +4571,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((sql) {
       return selectSQL(
         op,
@@ -4525,6 +4595,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, R>? preFinish,
   }) {
     return generateSelectSQL(
@@ -4539,6 +4610,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((sql) {
       return selectSQL(
         op,
@@ -4562,6 +4634,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     return generateSelectIDsSQL(
       op.transaction,
@@ -4575,6 +4648,7 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ).resolveMapped((sql) {
       return selectSQL(op, entityName, table, sql).resolveMapped(
         (r) => _finishSQLOperation(sql, op, r, (results) {
@@ -5096,6 +5170,7 @@ class DBSQLRepositoryAdapter<O> extends DBRelationalRepositoryAdapter<O> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) => databaseAdapter.generateSelectSQL(
     transaction,
     name,
@@ -5108,6 +5183,7 @@ class DBSQLRepositoryAdapter<O> extends DBRelationalRepositoryAdapter<O> {
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
   );
 
   FutureOr<Iterable<Map<String, dynamic>>> selectSQL(

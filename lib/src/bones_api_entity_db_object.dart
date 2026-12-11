@@ -4,7 +4,8 @@ import 'package:async_extension/async_extension.dart';
 import 'package:bones_api/bones_api.dart';
 import 'package:logging/logging.dart' as logging;
 import 'package:meta/meta.dart';
-import 'package:statistics/statistics.dart' show StringExtension;
+import 'package:statistics/statistics.dart'
+    show Decimal, DynamicInt, DynamicNumber, StringExtension;
 import 'package:swiss_knife/swiss_knife.dart' show parseBool;
 
 import 'bones_api_logging.dart';
@@ -278,9 +279,10 @@ abstract class DBObjectAdapter<C extends Object> extends DBAdapter<C> {
     return idField;
   }
 
-  /// Orders (by the ID field of [table]) and paginates the selected
-  /// [entries]: the object adapters select all the objects (no query
-  /// engine), and then apply the select's order and limits here.
+  /// Orders (by the ID field of [table], or by its [orderBy] field then the
+  /// ID) and paginates the selected [entries]: the object adapters select
+  /// all the objects (no query engine), and then apply the select's order
+  /// and limits here.
   @protected
   List<Map<String, dynamic>> applyTableOrderAndPagination(
     String table,
@@ -289,8 +291,15 @@ abstract class DBObjectAdapter<C extends Object> extends DBAdapter<C> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var idField = getTableIDFieldName(table);
+
+    Object? Function(Map<String, dynamic> e)? orderByGetter;
+    if (orderBy != null) {
+      var fieldType = tablesSchemes[table]?.fieldsTypes[orderBy];
+      orderByGetter = (e) => _jsonValueToOrderValue(e[orderBy], fieldType);
+    }
 
     return applySelectOrderAndPagination(
       entries,
@@ -299,7 +308,34 @@ abstract class DBObjectAdapter<C extends Object> extends DBAdapter<C> {
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderByGetter: orderByGetter,
     ).toList();
+  }
+
+  /// The value [compareFieldValues] orders by for the stored JSON [value]
+  /// of a field of [fieldType] (used by [applyTableOrderAndPagination]):
+  /// the entries hold the JSON form of each field, where a [DateTime] or a
+  /// [Decimal] may be a [String] that doesn't sort as its value (a time zone
+  /// offset, `"9.5"` > `"10"`). An enum's JSON is its name, already the SQL
+  /// order. Anything else is compared as stored.
+  static Object? _jsonValueToOrderValue(Object? value, Type? fieldType) {
+    if (value == null || fieldType == null) return value;
+
+    if (fieldType == DateTime) {
+      return TypeParser.parseDateTime(value) ?? value;
+    }
+
+    if (value is String &&
+        (fieldType == Decimal ||
+            fieldType == DynamicNumber ||
+            fieldType == DynamicInt ||
+            fieldType == double ||
+            fieldType == num ||
+            fieldType == BigInt)) {
+      return Decimal.from(value) ?? value;
+    }
+
+    return value;
   }
 
   static final _regExpNormalizeIDInvalidChars = RegExp(r'[^\w.-]+');

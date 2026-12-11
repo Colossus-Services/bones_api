@@ -1,3 +1,46 @@
+## 1.42.0
+
+Ordering by a field: the `select*` methods (and `paginate*`) take
+`orderBy`, a field name, on every adapter. Until now the only order was the
+ID (`orderByID`), so a select sorted by anything else (most recent first)
+had to load every row and sort in Dart.
+
+- `orderBy` (`EntitySource`, `EntityRepository`, `APIRepository`,
+  `IterableEntityRepository`, `DBEntityRepository`,
+  `DBRelationalEntityRepository`, and the adapters' `doSelect*`):
+  - Orders by the field, then by the ID (the tiebreaker that keeps pages
+    stable), both in `orderDirection`. It always orders (`orderByID` is
+    irrelevant with it), and works with `limit`, `offset` and `page`.
+  - `NULL` is the largest value (last ascending, first descending) on every
+    adapter: PostgreSQL's own order.
+  - The field is resolved by `EntityHandler.resolveOrderByField` (its name or
+    its column's: `createdAt` / `created_at`), and must be a scalar (number,
+    string, date, enum, bool). An unknown field, a reference to another
+    entity, a collection or an encrypted field (`EntityField.encrypted()`)
+    throws an `ArgumentError`.
+- SQL: `ORDER BY <column>, <id>` (`SQL.orderByColumn`,
+  `SQLDialect.orderByFieldSQL`). How `NULL` is made the largest value is per
+  dialect (`SQLDialect.nullsOrdering`, `SQLNullsOrdering`):
+  - PostgreSQL: the plain column (`native`), so an index can serve the
+    order.
+  - SQLite: `NULLS LAST` / `NULLS FIRST` (`nullsKeyword`).
+  - MySQL (and the default): `col IS NULL, col` (`isNullExpression`).
+  - Through a to-many relationship's subquery, the order is on the main
+    table's column, as the ID order.
+- In memory (`DBSQLMemoryAdapter`, the `DBObjectAdapter`s,
+  `IterableEntityRepository`): `applySelectOrderAndPagination` takes an
+  `orderByGetter`, and `compareFieldValues` compares as the SQL engines do
+  (an enum by name, `false` before `true`, numbers of different types by
+  value). The object adapters parse the stored JSON of a `DateTime` or a
+  `Decimal` field before comparing it.
+- `APIDBModule`: the `ORDER_BY=<field>` directive (kept in the pagination
+  links; an invalid one is an error response).
+- Tests: the SQL of each dialect, `compareFieldValues`, the ordering by a
+  `Decimal`, an enum and a bool with every pagination form, the snake_case
+  column, the to-many `JOIN`, and the refused fields, on memory, SQLite,
+  PostgreSQL and MySQL (`bones_api_entity_db_tests_base`), and on the object
+  adapters.
+
 ## 1.41.2
 
 The hot paths of 1.40.0 (encrypted fields) and 1.41.0 (sensitive

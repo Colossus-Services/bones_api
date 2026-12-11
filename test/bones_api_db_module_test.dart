@@ -229,7 +229,7 @@ void main() {
     test('selectQueryDirectives', () {
       expect(
         APIDBModule.selectQueryDirectives,
-        equals(['EAGER', 'LIMIT', 'OFFSET', 'PAGE', 'ORDER']),
+        equals(['EAGER', 'LIMIT', 'OFFSET', 'PAGE', 'ORDER', 'ORDER_BY']),
       );
     });
   });

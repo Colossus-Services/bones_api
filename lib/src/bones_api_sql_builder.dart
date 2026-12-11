@@ -82,6 +82,23 @@ class SQLEntry {
   String toString() => comment == null ? sql : '$sql  -- $comment';
 }
 
+/// How a [SQLDialect] writes an `ORDER BY` of a nullable column so that
+/// `NULL` is the largest value (see [SQLDialect.orderByFieldSQL]): the
+/// engines disagree by default (PostgreSQL: `NULL` largest; MySQL and
+/// SQLite: smallest).
+enum SQLNullsOrdering {
+  /// The engine already orders `NULL` as the largest value (PostgreSQL):
+  /// nothing added, so an index can serve the order.
+  native,
+
+  /// `NULLS LAST` / `NULLS FIRST` after the direction (SQLite 3.30+).
+  nullsKeyword,
+
+  /// `col IS NULL <dir>, col <dir>`: valid on any engine (MySQL has no
+  /// `NULLS LAST`). The default.
+  isNullExpression,
+}
+
 class SQLDialect extends DBDialect {
   /// The type of "quote" to use to reference elements (tables and columns).
   final String elementQuote;
@@ -177,6 +194,11 @@ class SQLDialect extends DBDialect {
   /// table being deleted/updated in a subquery (error 1093).
   final bool subqueryAsDerivedTable;
 
+  /// How an `ORDER BY` of a nullable column is written so that `NULL` is
+  /// the largest value (last ascending, first descending), the order of
+  /// every adapter (see [orderByFieldSQL]). See [SQLNullsOrdering].
+  final SQLNullsOrdering nullsOrdering;
+
   const SQLDialect(
     super.name, {
     this.elementQuote = '',
@@ -200,6 +222,7 @@ class SQLDialect extends DBDialect {
     this.maxIDsAsParameters = 512,
     this.regExpSyntax = SQLRegExpSyntax.function,
     this.subqueryAsDerivedTable = false,
+    this.nullsOrdering = SQLNullsOrdering.isNullExpression,
   });
 
   /// A [column] qualified by its [tableAlias], quoted with [elementQuote]:
@@ -218,6 +241,40 @@ class SQLDialect extends DBDialect {
   }) {
     var keyword = OrderDirection.resolve(direction).sqlKeyword;
     return ' ORDER BY ${qualifiedColumnSQL(tableAlias, column)} $keyword';
+  }
+
+  /// Builds the ` ORDER BY` clause of an `orderBy` select: by [column], then
+  /// by [idColumn] (the tiebreaker that keeps pages stable), both in
+  /// [direction] (default ascending).
+  ///
+  /// `NULL` is the largest value of [column] (last ascending, first
+  /// descending), written as [nullsOrdering] requires:
+  /// - [SQLNullsOrdering.native] (PostgreSQL): `col ASC, id ASC`. Plain, so
+  ///   an index on the column (or on a prefix of equality columns plus it)
+  ///   can serve the order without a sort.
+  /// - [SQLNullsOrdering.nullsKeyword] (SQLite): `col ASC NULLS LAST`.
+  /// - [SQLNullsOrdering.isNullExpression] (MySQL, the portable default):
+  ///   `col IS NULL ASC, col ASC`.
+  String orderByFieldSQL(
+    String tableAlias,
+    String column,
+    String idColumn, {
+    OrderDirection? direction,
+  }) {
+    var dir = OrderDirection.resolve(direction);
+    var keyword = dir.sqlKeyword;
+    var columnSQL = qualifiedColumnSQL(tableAlias, column);
+    var idSQL = qualifiedColumnSQL(tableAlias, idColumn);
+
+    var orderColumnSQL = switch (nullsOrdering) {
+      SQLNullsOrdering.native => '$columnSQL $keyword',
+      SQLNullsOrdering.nullsKeyword =>
+        '$columnSQL $keyword ${dir.isDescending ? 'NULLS FIRST' : 'NULLS LAST'}',
+      SQLNullsOrdering.isNullExpression =>
+        '$columnSQL IS NULL $keyword, $columnSQL $keyword',
+    };
+
+    return ' ORDER BY $orderColumnSQL, $idSQL $keyword';
   }
 
   /// Builds the ` LIMIT <limit> OFFSET <offset>` clause of this dialect.

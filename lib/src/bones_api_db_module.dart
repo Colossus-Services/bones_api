@@ -286,6 +286,8 @@ class APIDBModule extends APIModule {
   /// - `PAGE=<n>`: the 1-based page (of `LIMIT` entities) to return; can't be
   ///   combined with `OFFSET` (nor `LIMIT=0`). See [resolveSelectOffset].
   /// - `ORDER=asc|desc`: the [OrderDirection] of the ordering.
+  /// - `ORDER_BY=<field>`: orders by that field (then by ID) instead of by
+  ///   ID (the `orderBy` parameter of the `select*` methods).
   ///
   /// Example: `/db/select/user/json?email == "a@b.c"&LIMIT=10&PAGE=3`
   static const List<String> selectQueryDirectives = [
@@ -294,6 +296,7 @@ class APIDBModule extends APIModule {
     'OFFSET',
     'PAGE',
     'ORDER',
+    'ORDER_BY',
   ];
 
   /// Extracts the `KEY=VALUE` directive [key] from the raw [query] `String`,
@@ -337,6 +340,7 @@ class APIDBModule extends APIModule {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) async {
     if (onlyOnDevelopment && !development) {
       return APIResponse.error(error: "Unsupported request!");
@@ -361,6 +365,7 @@ class APIDBModule extends APIModule {
       offset: offset,
       page: page,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
 
     var query = directives.query;
@@ -369,6 +374,7 @@ class APIDBModule extends APIModule {
     offset = directives.offset;
     page = directives.page;
     orderDirection = directives.orderDirection;
+    orderBy = directives.orderBy;
 
     // Resolved here (and not by the repository) so an invalid `PAGE` becomes an
     // error response instead of an uncaught `ArgumentError`:
@@ -391,6 +397,7 @@ class APIDBModule extends APIModule {
       "eager: $eager ; "
       "orderByID: $orderByID ; "
       "orderDirection: ${OrderDirection.resolve(orderDirection).name}"
+      "${orderBy != null ? ' ; orderBy: $orderBy' : ''}"
       "${limit != null ? ' ; limit: $limit' : ''}"
       "${offset != null ? ' ; offset: $offset' : ''}"
       "${page != null ? ' ; page: $page' : ''}"
@@ -401,25 +408,34 @@ class APIDBModule extends APIModule {
 
     List<Object> list;
 
-    if (query.isEmpty) {
-      var selectAll = await entityRepository.selectAll(
-        resolutionRules: resolutionRules,
-        limit: limit,
-        offset: offset,
-        orderByID: orderByID,
-        orderDirection: orderDirection,
-      );
-      list = selectAll.toList();
-    } else {
-      var selectByQuery = await entityRepository.selectByQuery(
-        query,
-        resolutionRules: resolutionRules,
-        limit: limit,
-        offset: offset,
-        orderByID: orderByID,
-        orderDirection: orderDirection,
-      );
-      list = selectByQuery.toList();
+    // An unknown or unorderable `ORDER_BY` field is an `ArgumentError` of the
+    // repository: an error response, not an uncaught error.
+    try {
+      if (query.isEmpty) {
+        var selectAll = await entityRepository.selectAll(
+          resolutionRules: resolutionRules,
+          limit: limit,
+          offset: offset,
+          orderByID: orderByID,
+          orderDirection: orderDirection,
+          orderBy: orderBy,
+        );
+        list = selectAll.toList();
+      } else {
+        var selectByQuery = await entityRepository.selectByQuery(
+          query,
+          resolutionRules: resolutionRules,
+          limit: limit,
+          offset: offset,
+          orderByID: orderByID,
+          orderDirection: orderDirection,
+          orderBy: orderBy,
+        );
+        list = selectByQuery.toList();
+      }
+    } on ArgumentError catch (e) {
+      if (orderBy == null || e.name != 'orderBy') rethrow;
+      return APIResponse.error(error: "Invalid ORDER_BY: ${e.message}");
     }
 
     if (json) {
@@ -456,6 +472,7 @@ class APIDBModule extends APIModule {
         limit: limit,
         offset: offset,
         orderDirection: orderDirection,
+        orderBy: orderBy,
       ),
     ];
 
@@ -479,6 +496,7 @@ class APIDBModule extends APIModule {
     int? offset,
     int? page,
     OrderDirection? orderDirection,
+    String? orderBy,
   })
   _parseSelectDirectives(
     String query, {
@@ -487,6 +505,7 @@ class APIDBModule extends APIModule {
     int? offset,
     int? page,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     {
       var extracted = _extractQueryDirective(query, 'EAGER');
@@ -516,6 +535,16 @@ class APIDBModule extends APIModule {
       page ??= extracted.value;
     }
 
+    // `ORDER_BY=` before `ORDER=`: the `ORDER=` prefix doesn't match it
+    // (`ORDER_BY=...` doesn't start with `ORDER=`), but this keeps the
+    // extraction independent of that detail.
+    {
+      var extracted = _extractQueryDirective(query, 'ORDER_BY');
+      query = extracted.query;
+      var field = extracted.value?.trim();
+      orderBy ??= field == null || field.isEmpty ? null : field;
+    }
+
     {
       var extracted = _extractQueryDirective(query, 'ORDER');
       query = extracted.query;
@@ -529,6 +558,7 @@ class APIDBModule extends APIModule {
       offset: offset,
       page: page,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -672,6 +702,7 @@ class APIDBModule extends APIModule {
     required int? limit,
     required int? offset,
     required OrderDirection? orderDirection,
+    required String? orderBy,
   }) {
     var content = <String>[];
 
@@ -680,6 +711,7 @@ class APIDBModule extends APIModule {
       if (query.isNotEmpty) Uri.encodeQueryComponent(query),
       if (eager) 'EAGER=true',
       if (orderDirection != null) 'ORDER=${orderDirection.name}',
+      if (orderBy != null) 'ORDER_BY=${Uri.encodeQueryComponent(orderBy)}',
       'LIMIT=${limit ?? 0}',
       if (pageOffset != null && pageOffset > 0) 'OFFSET=$pageOffset',
     ].join('&');

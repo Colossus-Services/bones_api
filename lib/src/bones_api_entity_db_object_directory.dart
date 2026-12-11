@@ -384,6 +384,7 @@ class DBObjectDirectoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<List<Map<String, dynamic>>, List<R>>? preFinish,
   }) => executeOperation<List<Map<String, dynamic>>, List<R>>(
     op,
@@ -395,6 +396,7 @@ class DBObjectDirectoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ),
     preFinish,
   );
@@ -407,6 +409,7 @@ class DBObjectDirectoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) async {
     var tableDir = _resolveTableDirectory(table);
     if (!tableDir.existsSync()) return [];
@@ -420,6 +423,7 @@ class DBObjectDirectoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -432,6 +436,7 @@ class DBObjectDirectoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) => executeOperation<Iterable<Map<String, dynamic>>, List<R>>(
     op,
@@ -442,6 +447,7 @@ class DBObjectDirectoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ),
     preFinish,
   );
@@ -453,6 +459,7 @@ class DBObjectDirectoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var tableDir = _resolveTableDirectory(table);
     if (!tableDir.existsSync()) return [];
@@ -474,6 +481,7 @@ class DBObjectDirectoryAdapter
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
       ),
     );
   }
