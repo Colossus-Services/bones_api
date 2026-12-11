@@ -131,6 +131,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
   }) => entityRepository.selectAll(
@@ -139,6 +140,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
   );
@@ -155,6 +157,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
   }) => entityRepository.selectFirstByQuery(
@@ -166,6 +169,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
   );
@@ -181,6 +185,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
   }) => entityRepository.selectByQuery(
@@ -193,6 +198,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
   );
@@ -208,6 +214,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
   }) => entityRepository.selectIDsByQuery<I>(
     query,
@@ -219,6 +226,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
   );
 
@@ -233,6 +241,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
   }) => entityRepository.selectIDsBy(
     matcher,
@@ -244,6 +253,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
   );
 
@@ -258,6 +268,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
   }) => entityRepository.select(
@@ -270,6 +281,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
   );
@@ -283,6 +295,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
     EntityPaginationListener<O>? onEvent,
@@ -294,6 +307,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     limit: limit,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
     onEvent: onEvent,
@@ -308,6 +322,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
     EntityPaginationListener<O>? onEvent,
@@ -319,6 +334,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     limit: limit,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
     onEvent: onEvent,
@@ -329,6 +345,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     required int limit,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     Transaction? transaction,
     EntityResolutionRules? resolutionRules,
     EntityPaginationListener<O>? onEvent,
@@ -336,6 +353,7 @@ abstract class APIRepository<O extends Object> with Initializable {
     limit: limit,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     transaction: transaction,
     resolutionRules: resolutionRules,
     onEvent: onEvent,

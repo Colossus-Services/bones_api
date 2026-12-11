@@ -140,6 +140,7 @@ abstract class DBRelationalAdapter<C extends Object> extends DBAdapter<C> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, R>? preFinish,
   });
 
@@ -155,6 +156,7 @@ abstract class DBRelationalAdapter<C extends Object> extends DBAdapter<C> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   });
 
   FutureOr<bool> doInsertRelationship(
@@ -212,6 +214,7 @@ class DBRelationalRepositoryAdapter<O> extends DBRepositoryAdapter<O> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, R>? preFinish,
   }) => databaseAdapter.doSelect<R>(
     op,
@@ -225,6 +228,7 @@ class DBRelationalRepositoryAdapter<O> extends DBRepositoryAdapter<O> {
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     preFinish: preFinish,
   );
 
@@ -238,6 +242,7 @@ class DBRelationalRepositoryAdapter<O> extends DBRepositoryAdapter<O> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) => databaseAdapter.doSelectIDsBy<I>(
     op,
     name,
@@ -250,6 +255,7 @@ class DBRelationalRepositoryAdapter<O> extends DBRepositoryAdapter<O> {
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
   );
 
   FutureOr<bool> doInsertRelationship(
@@ -467,10 +473,14 @@ class DBRelationalEntityRepository<O extends Object>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     checkNotClosed();
 
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
+    // The entity field (validated, see [resolveSelectOrderBy]): the adapter
+    // resolves its column.
+    orderBy = resolveSelectOrderBy(orderBy);
 
     var op = TransactionOperationSelect(
       name,
@@ -491,6 +501,7 @@ class DBRelationalEntityRepository<O extends Object>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
       );
     } catch (e, s) {
       if (e is EncryptedFieldConditionError) {
@@ -525,11 +536,15 @@ class DBRelationalEntityRepository<O extends Object>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) {
     checkNotClosed();
 
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
+    // The entity field (validated, see [resolveSelectOrderBy]): the adapter
+    // resolves its column.
+    orderBy = resolveSelectOrderBy(orderBy);
 
     final (op, resolutionRulesResolved) = newSelectOperation(
       transaction,
@@ -548,6 +563,7 @@ class DBRelationalEntityRepository<O extends Object>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
         preFinish: (results) {
           return resolveEntities(
             op.transaction,
@@ -585,6 +601,7 @@ class DBRelationalEntityRepository<O extends Object>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
     // NOTE: `transaction` is not forwarded, preserving the pre-existing
     // behavior of this method.
@@ -595,6 +612,7 @@ class DBRelationalEntityRepository<O extends Object>
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     resolutionRules: resolutionRules,
   );
 

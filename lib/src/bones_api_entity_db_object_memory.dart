@@ -530,6 +530,7 @@ class DBObjectMemoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<List<Map<String, dynamic>>, List<R>>? preFinish,
   }) => executeOperation<List<Map<String, dynamic>>, List<R>>(
     op,
@@ -541,6 +542,7 @@ class DBObjectMemoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ),
     preFinish,
   );
@@ -553,6 +555,7 @@ class DBObjectMemoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var map = _getTableMap(table, false);
     if (map == null) return [];
@@ -577,6 +580,7 @@ class DBObjectMemoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 
@@ -589,6 +593,7 @@ class DBObjectMemoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) => executeOperation<Iterable<Map<String, dynamic>>, List<R>>(
     op,
@@ -599,6 +604,7 @@ class DBObjectMemoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     ),
     preFinish,
   );
@@ -610,6 +616,7 @@ class DBObjectMemoryAdapter
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var map = _getTableMap(table, false);
     if (map == null) return [];
@@ -621,6 +628,7 @@ class DBObjectMemoryAdapter
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderBy: orderBy,
     );
   }
 

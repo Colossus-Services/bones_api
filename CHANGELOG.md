@@ -1,3 +1,62 @@
+## 1.42.0
+
+Ordering by a field: the `select*` methods (and `paginate*`) take
+`orderBy`, a field name, on every adapter. Until now the only order was the
+ID (`orderByID`), so a select sorted by anything else (most recent first)
+had to load every row and sort in Dart.
+
+- `orderBy` (`EntitySource`, `EntityRepository`, `APIRepository`,
+  `IterableEntityRepository`, `DBEntityRepository`,
+  `DBRelationalEntityRepository`, and the adapters' `doSelect*`):
+  - Orders by the field, then by the ID (the tiebreaker that keeps pages
+    stable), both in `orderDirection`. It always orders (`orderByID` is
+    irrelevant with it), and works with `limit`, `offset` and `page`.
+  - `NULL` is the largest value (last ascending, first descending) on every
+    adapter: PostgreSQL's own order.
+  - The field is resolved by `EntityHandler.resolveOrderByField` (its name or
+    its column's: `createdAt` / `created_at`), and must be a scalar (number,
+    string, date, enum, bool). An unknown field, a reference to another
+    entity or a collection throws an `ArgumentError`, and so does an
+    encrypted field (`EntityField.encrypted()`) on every adapter
+    (`DBEntityRepository.resolveSelectOrderBy`).
+  - Strings follow each engine's collation: in memory, in the object
+    adapters and in SQLite (`BINARY`) by code unit (`'B' < 'a'`); in
+    PostgreSQL and MySQL by the column's collation (MySQL's default `_ci`
+    ignores case). An enum is ordered by its name: a MySQL `ENUM` column
+    orders by its declared values, which bones_api declares sorted.
+- SQL: `ORDER BY <column>, <id>` (`SQL.orderByColumn`,
+  `SQLDialect.orderByFieldSQL`). How `NULL` is made the largest value is per
+  dialect (`SQLDialect.nullsOrdering`, `SQLNullsOrdering`):
+  - PostgreSQL: the plain column (`native`), so an index can serve the
+    order.
+  - SQLite: `NULLS LAST` / `NULLS FIRST` (`nullsKeyword`).
+  - MySQL (and the default): `col IS NULL, col` (`isNullExpression`).
+  - Through a to-many relationship's subquery, the order is on the main
+    table's column, as the ID order.
+- In memory (`DBSQLMemoryAdapter`, the `DBObjectAdapter`s,
+  `IterableEntityRepository`): `applySelectOrderAndPagination` takes an
+  `orderByGetter`, and `compareFieldValues` compares as the SQL engines do
+  (an enum by name, `false` before `true`, numbers of different types by
+  value). `toOrderFieldValue` parses a stored `DateTime` or number `String`
+  (`DBSQLMemoryAdapter`'s SQL values, the object adapters' JSON) back by the
+  field's type before comparing it: `-2 < 9.5 < 10`, not as text.
+- `APIDBModule`: the `ORDER_BY=<field>` directive (kept in the pagination
+  links; an invalid one is an error response).
+- **Subclasses outside the package**: the overrides of these methods must
+  add the optional `String? orderBy` parameter to compile:
+  `EntitySource`/`EntityRepository` `select`, `selectIDsBy`, `selectAll`
+  (also of `IterableEntityRepository`); `DBAdapter` `doSelectByIDs`,
+  `doSelectAll`; `DBRelationalAdapter` `doSelect`, `doSelectIDsBy`;
+  `DBSQLAdapter` `generateSelectSQL`, `generateSelectIDsSQL`. A custom
+  adapter that orders rows in Dart from `SQL.orderByID` must also honor
+  `SQL.orderByColumn`.
+- Tests: the SQL of each dialect, `compareFieldValues`, the ordering by a
+  `Decimal`, an enum and a bool with every pagination form, the snake_case
+  column, the to-many `JOIN`, and the refused fields, on memory, SQLite,
+  PostgreSQL and MySQL (`bones_api_entity_db_tests_base`); a `Decimal` by
+  value on `DBSQLMemoryAdapter` and the object adapters; an encrypted field
+  refused on every adapter (`bones_api_entity_field_encryption_tests_base`).
+
 ## 1.41.2
 
 The hot paths of 1.40.0 (encrypted fields) and 1.41.0 (sensitive

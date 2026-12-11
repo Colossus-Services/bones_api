@@ -1,6 +1,9 @@
 @Tags(['entities'])
 import 'package:bones_api/bones_api.dart';
+import 'package:statistics/statistics.dart' show Decimal, DynamicInt;
 import 'package:test/test.dart';
+
+enum _Color { red, blue, green }
 
 /// A minimal row, so [applySelectOrderAndPagination] is exercised over a type
 /// that is not a `Map` (as the object adapters use) nor an entity.
@@ -433,6 +436,128 @@ void main() {
 
       // The `generic` dialect has no element quote:
       expect(generic.orderBySQL('u', 'id'), equals(' ORDER BY u.id ASC'));
+    });
+
+    test('orderByFieldSQL: NULL as the largest value, then the ID', () {
+      const native = SQLDialect(
+        'PostgreSQL',
+        elementQuote: '"',
+        nullsOrdering: SQLNullsOrdering.native,
+      );
+      const keyword = SQLDialect(
+        'SQLite',
+        elementQuote: '"',
+        nullsOrdering: SQLNullsOrdering.nullsKeyword,
+      );
+      const desc = OrderDirection.descending;
+
+      // PostgreSQL: plain (an index can serve it).
+      expect(
+        native.orderByFieldSQL('t', 'at_ms', 'id'),
+        equals(' ORDER BY "t"."at_ms" ASC, "t"."id" ASC'),
+      );
+      expect(
+        native.orderByFieldSQL('t', 'at_ms', 'id', direction: desc),
+        equals(' ORDER BY "t"."at_ms" DESC, "t"."id" DESC'),
+      );
+
+      // SQLite: `NULLS LAST` ascending, `NULLS FIRST` descending.
+      expect(
+        keyword.orderByFieldSQL('t', 'at_ms', 'id'),
+        equals(' ORDER BY "t"."at_ms" ASC NULLS LAST, "t"."id" ASC'),
+      );
+      expect(
+        keyword.orderByFieldSQL('t', 'at_ms', 'id', direction: desc),
+        equals(' ORDER BY "t"."at_ms" DESC NULLS FIRST, "t"."id" DESC'),
+      );
+
+      // MySQL and the default: `IS NULL` first.
+      expect(mysql.nullsOrdering, equals(SQLNullsOrdering.isNullExpression));
+      expect(
+        mysql.orderByFieldSQL('t', 'at_ms', 'id', direction: desc),
+        equals(
+          ' ORDER BY `t`.`at_ms` IS NULL DESC, `t`.`at_ms` DESC, `t`.`id` DESC',
+        ),
+      );
+    });
+  });
+
+  group('compareFieldValues', () {
+    int sign(int c) => c.sign;
+
+    test('null is the largest value', () {
+      expect(compareFieldValues(null, null), equals(0));
+      expect(sign(compareFieldValues(null, 1)), equals(1));
+      expect(sign(compareFieldValues(1, null)), equals(-1));
+    });
+
+    test('enum by name, bool false first', () {
+      // blue < green < red (by name, not by index):
+      expect(sign(compareFieldValues(_Color.blue, _Color.red)), equals(-1));
+      expect(sign(compareFieldValues(_Color.red, _Color.green)), equals(1));
+      expect(compareFieldValues(_Color.red, _Color.red), equals(0));
+
+      expect(sign(compareFieldValues(false, true)), equals(-1));
+      expect(sign(compareFieldValues(true, false)), equals(1));
+      expect(compareFieldValues(true, true), equals(0));
+    });
+
+    test('numbers of different types by value', () {
+      expect(sign(compareFieldValues(2, Decimal.parse('10.5'))), equals(-1));
+      expect(sign(compareFieldValues(Decimal.parse('9.5'), 10)), equals(-1));
+      expect(sign(compareFieldValues(DynamicInt.fromInt(3), 2.5)), equals(1));
+      expect(compareFieldValues(Decimal.parse('3'), 3), equals(0));
+    });
+
+    test('DateTime and String', () {
+      var a = DateTime.utc(2026, 1, 1);
+      var b = DateTime.utc(2026, 1, 2);
+      expect(sign(compareFieldValues(a, b)), equals(-1));
+      expect(sign(compareFieldValues('b', 'a')), equals(1));
+    });
+  });
+
+  group('applySelectOrderAndPagination: orderByGetter', () {
+    // (id, value) rows: ties on `value` are broken by the ID, in the same
+    // direction; `null` is the largest value.
+    final rows = <(int, Object?)>[
+      (1, 20),
+      (2, null),
+      (3, 10),
+      (4, 20),
+      (5, 10),
+    ];
+
+    List<int> ordered({
+      OrderDirection? orderDirection,
+      int? limit,
+      int? offset,
+    }) => [
+      for (var r in applySelectOrderAndPagination(
+        rows,
+        (r) => r.$1,
+        orderByGetter: (r) => r.$2,
+        orderDirection: orderDirection,
+        limit: limit,
+        offset: offset,
+      ))
+        r.$1,
+    ];
+
+    test('always ordered, ties by ID', () {
+      expect(ordered(), equals([3, 5, 1, 4, 2]));
+      expect(
+        ordered(orderDirection: OrderDirection.descending),
+        equals([2, 4, 1, 5, 3]),
+      );
+    });
+
+    test('then offset and limit', () {
+      expect(ordered(offset: 1, limit: 3), equals([5, 1, 4]));
+      expect(
+        ordered(orderDirection: OrderDirection.descending, limit: 2),
+        equals([2, 4]),
+      );
     });
   });
 }

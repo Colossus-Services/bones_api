@@ -205,6 +205,7 @@ class ListEntitySource extends EntitySource<CovItem> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) => _matches(
     matcher,
@@ -230,6 +231,7 @@ class ListEntitySource extends EntitySource<CovItem> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) => _matches(
     matcher,
     parameters: parameters,
@@ -250,6 +252,7 @@ class ListEntitySource extends EntitySource<CovItem> {
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) => _matches(
     ConditionANY(),

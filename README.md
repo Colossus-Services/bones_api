@@ -815,6 +815,31 @@ The `select*` methods accept `limit`, `offset`, `page`, `orderByID` and
   size: `page: 3, limit: 20` is `offset: 40`. It throws an `ArgumentError` if
   combined with an `offset`, if there is no positive `limit` to page by, or if
   it is below 1.
+- `orderBy` orders by a field instead of the ID: a scalar field of the entity
+  (number, string, date, enum, bool), by its name or its column's name
+  (`createdAt` or `created_at`). The ID is always added as a tiebreaker, so
+  pages stay stable when values repeat, and `orderDirection` applies to both.
+  `NULL` is the largest value (last ascending, first descending) on every
+  adapter. It always orders, whatever `orderByID` says. An unknown field, a
+  reference to another entity, a collection or an encrypted field throws an
+  `ArgumentError`. Strings follow each engine's collation (in memory and
+  SQLite by code unit; PostgreSQL and MySQL by the column's collation).
+
+```dart
+// The 20 most recently active conversations of a tenant, page 2:
+var page2 = await conversationRepository.selectByQuery(
+  ' tenantId == ? ',
+  parameters: {'tenantId': '42'},
+  orderBy: 'lastInteractionAt',
+  orderDirection: OrderDirection.descending,
+  limit: 20,
+  page: 2,
+);
+```
+
+On PostgreSQL the `ORDER BY` is the plain column (`NULL` is already the
+largest value there), so an index on it, or on the equality columns plus it
+(`(tenant_id, last_interaction_at)`), serves the order without sorting.
 
 ### Paginated reads: `EntityPagination`
 

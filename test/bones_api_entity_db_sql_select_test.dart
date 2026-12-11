@@ -264,6 +264,78 @@ void main() {
       );
     });
 
+    test('orderBy: the field column, then the ID column, always', () async {
+      // `name`: `NULL` as the largest value (`IS NULL` first, the default
+      // `SQLNullsOrdering`), then the ID column as tiebreaker, in the same
+      // direction; ordered even without `orderByID`/`offset`/`limit`.
+      var sql = await sqlAdapter.generateSelectSQL(
+        Transaction(),
+        'LegacyItem',
+        'legacy_item',
+        ConditionANY(),
+        orderBy: 'name',
+      );
+      expect(
+        sql.sql,
+        equals(
+          'SELECT le.* FROM legacy_item as le'
+          ' ORDER BY le.name IS NULL ASC, le.name ASC, le.item_code ASC',
+        ),
+      );
+      expect(sql.orderByColumn, equals('name'));
+
+      // A field name resolved to its `snake_case` column, descending, with
+      // `orderByID: false` (ignored: `orderBy` orders), paginated:
+      var desc = await sqlAdapter.generateSelectSQL(
+        Transaction(),
+        'LegacyItem',
+        'legacy_item',
+        ConditionANY(),
+        orderBy: 'itemCode',
+        orderByID: false,
+        orderDirection: OrderDirection.descending,
+        limit: 2,
+        offset: 4,
+      );
+      expect(
+        desc.sql,
+        equals(
+          'SELECT le.* FROM legacy_item as le'
+          ' ORDER BY le.item_code IS NULL DESC, le.item_code DESC,'
+          ' le.item_code DESC LIMIT 2 OFFSET 4',
+        ),
+      );
+
+      var ids = await sqlAdapter.generateSelectIDsSQL(
+        Transaction(),
+        'LegacyItem',
+        'legacy_item',
+        ConditionANY(),
+        orderBy: 'name',
+        limit: 3,
+      );
+      expect(
+        ids.sql,
+        equals(
+          'SELECT le.item_code as id FROM legacy_item as le'
+          ' ORDER BY le.name IS NULL ASC, le.name ASC, le.item_code ASC'
+          ' LIMIT 3',
+        ),
+      );
+
+      // Not a column of the table:
+      await expectLater(
+        () => sqlAdapter.generateSelectSQL(
+          Transaction(),
+          'LegacyItem',
+          'legacy_item',
+          ConditionANY(),
+          orderBy: 'nope',
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('generateSelectIDsSQL', () async {
       var sql = await sqlAdapter.generateSelectIDsSQL(
         Transaction(),
@@ -712,6 +784,120 @@ void main() {
       var all = roleRepository.paginateAll(limit: 4);
       expect(await all.loadAll(), equals(5));
       expect(all.loadedEntities.map((e) => e.id).toList(), equals(ids));
+    });
+
+    // The 5 roles: `value` i.00 (ascending with the ID), `type` admin for
+    // the even ones (2, 4) else guest, `enabled` all but the 5th.
+    List<int> idsAt(List<int> positions) => [
+      for (var p in positions) ids[p - 1],
+    ];
+
+    Future<List<Object?>> selectOrderedIDs(
+      String orderBy, {
+      OrderDirection? orderDirection,
+      int? limit,
+      int? offset,
+      int? page,
+    }) async {
+      var sel = await roleRepository.selectByQuery(
+        ' id >= ? ',
+        parameters: [ids.first],
+        orderBy: orderBy,
+        orderDirection: orderDirection,
+        limit: limit,
+        offset: offset,
+        page: page,
+      );
+      return sel.map((e) => e.id).toList();
+    }
+
+    test('orderBy: a Decimal field, ascending/descending', () async {
+      expect(await selectOrderedIDs('value'), equals(ids));
+      expect(
+        await selectOrderedIDs(
+          'value',
+          orderDirection: OrderDirection.descending,
+        ),
+        equals(ids.reversed.toList()),
+      );
+    });
+
+    test('orderBy: an enum by name, ties by ID (same direction)', () async {
+      // admin < guest:
+      expect(await selectOrderedIDs('type'), equals(idsAt([2, 4, 1, 3, 5])));
+      expect(
+        await selectOrderedIDs(
+          'type',
+          orderDirection: OrderDirection.descending,
+        ),
+        equals(idsAt([5, 3, 1, 4, 2])),
+      );
+    });
+
+    test('orderBy: a bool (false first ascending)', () async {
+      expect(await selectOrderedIDs('enabled'), equals(idsAt([5, 1, 2, 3, 4])));
+      expect(
+        await selectOrderedIDs(
+          'enabled',
+          orderDirection: OrderDirection.descending,
+        ),
+        equals(idsAt([4, 3, 2, 1, 5])),
+      );
+    });
+
+    test('orderBy: with limit, offset, page and paginateByQuery', () async {
+      var desc = OrderDirection.descending;
+      expect(
+        await selectOrderedIDs('value', orderDirection: desc, limit: 2),
+        equals(idsAt([5, 4])),
+      );
+      expect(
+        await selectOrderedIDs('value', orderDirection: desc, offset: 3),
+        equals(idsAt([2, 1])),
+      );
+      expect(
+        await selectOrderedIDs('type', limit: 2, page: 2),
+        equals(idsAt([1, 3])),
+      );
+
+      var pages = roleRepository.paginateByQuery(
+        ' id >= ? ',
+        parameters: [ids.first],
+        limit: 2,
+        orderBy: 'type',
+        orderDirection: desc,
+      );
+      await pages.loadAll();
+      expect(
+        pages.loadedEntities.map((e) => e.id).toList(),
+        equals(idsAt([5, 3, 1, 4, 2])),
+      );
+
+      var first = await roleRepository.selectFirstByQuery(
+        ' id >= ? ',
+        parameters: [ids.first],
+        orderBy: 'value',
+        orderDirection: desc,
+      );
+      expect(first?.id, equals(ids.last));
+
+      var all = await roleRepository.selectAll(orderBy: 'enabled', limit: 1);
+      expect(all.map((e) => e.id), equals(idsAt([5])));
+
+      var idsByType = await roleRepository.selectIDsByQuery<int>(
+        ' id >= ? ',
+        parameters: [ids.first],
+        orderBy: 'type',
+      );
+      expect(idsByType, equals(idsAt([2, 4, 1, 3, 5])));
+    });
+
+    test('orderBy: an unknown field is refused', () async {
+      expect(() => selectOrderedIDs('nope'), throwsArgumentError);
+      expect(
+        () => roleRepository.selectAll(orderBy: 'nope'),
+        throwsArgumentError,
+      );
     });
 
     test('count is not affected by the ordering', () async {

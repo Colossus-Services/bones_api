@@ -278,9 +278,10 @@ abstract class DBObjectAdapter<C extends Object> extends DBAdapter<C> {
     return idField;
   }
 
-  /// Orders (by the ID field of [table]) and paginates the selected
-  /// [entries]: the object adapters select all the objects (no query
-  /// engine), and then apply the select's order and limits here.
+  /// Orders (by the ID field of [table], or by its [orderBy] field then the
+  /// ID) and paginates the selected [entries]: the object adapters select
+  /// all the objects (no query engine), and then apply the select's order
+  /// and limits here.
   @protected
   List<Map<String, dynamic>> applyTableOrderAndPagination(
     String table,
@@ -289,8 +290,22 @@ abstract class DBObjectAdapter<C extends Object> extends DBAdapter<C> {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var idField = getTableIDFieldName(table);
+
+    // The stored JSON of the `orderBy` field, parsed back by the field's
+    // type (`toOrderFieldValue`): from the entity's handler, else from a
+    // registered `TableScheme` (rarely registered for the object adapters).
+    Object? Function(Map<String, dynamic> e)? orderByGetter;
+    if (orderBy != null) {
+      var fieldType =
+          getEntityHandler(tableName: table)
+              ?.getFieldType(null, orderBy)
+              ?.type ??
+          tablesSchemes[table]?.fieldsTypes[orderBy];
+      orderByGetter = (e) => toOrderFieldValue(e[orderBy], fieldType);
+    }
 
     return applySelectOrderAndPagination(
       entries,
@@ -299,6 +314,7 @@ abstract class DBObjectAdapter<C extends Object> extends DBAdapter<C> {
       offset: offset,
       orderByID: orderByID,
       orderDirection: orderDirection,
+      orderByGetter: orderByGetter,
     ).toList();
   }
 

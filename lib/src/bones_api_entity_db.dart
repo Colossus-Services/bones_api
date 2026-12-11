@@ -669,6 +669,7 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   });
 
@@ -681,6 +682,7 @@ abstract class DBAdapter<C extends Object> extends SchemeProvider
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   });
 
@@ -1518,6 +1520,7 @@ class DBRepositoryAdapter<O> with Initializable {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) => databaseAdapter.doSelectByIDs<R>(
     op,
@@ -1528,6 +1531,7 @@ class DBRepositoryAdapter<O> with Initializable {
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     preFinish: preFinish,
   );
 
@@ -1538,6 +1542,7 @@ class DBRepositoryAdapter<O> with Initializable {
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     PreFinishDBOperation<Iterable<Map<String, dynamic>>, List<R>>? preFinish,
   }) => databaseAdapter.doSelectAll<R>(
     op,
@@ -1547,6 +1552,7 @@ class DBRepositoryAdapter<O> with Initializable {
     offset: offset,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     preFinish: preFinish,
   );
 
@@ -1859,6 +1865,33 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
   List<O> _singleResult(O? res, int? offset) =>
       res != null && (offset == null || offset <= 0) ? <O>[res] : <O>[];
 
+  /// Resolves the `orderBy` of a select of this repository: the entity field
+  /// it names ([EntityHandler.resolveOrderByField]), refused (an
+  /// [ArgumentError]) when it's an encrypted field of this repository
+  /// (`EntityField.encrypted()`): its stored ciphertext has no meaningful
+  /// order, on any adapter. `null` without [orderBy].
+  ///
+  /// Called by every select of this repository and of
+  /// [DBRelationalEntityRepository] before the adapter: the adapters receive
+  /// a valid entity field name.
+  @protected
+  String? resolveSelectOrderBy(String? orderBy) {
+    if (orderBy == null) return null;
+
+    var field = entityHandler.resolveOrderByField(orderBy);
+
+    if (repositoryAdapter.fieldsEncryption?.encryptedFieldOf(field) != null) {
+      throw ArgumentError.value(
+        orderBy,
+        'orderBy',
+        "Can't order by the encrypted field `$field` "
+            "(`EntityField.encrypted()`) of `$name`",
+      );
+    }
+
+    return field;
+  }
+
   /// {@macro bones_api.select_pagination}
   @override
   FutureOr<Iterable<O>> select(
@@ -1872,9 +1905,12 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
   }) {
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
+    // Validated here, for every matcher (see [resolveSelectOrderBy]):
+    orderBy = resolveSelectOrderBy(orderBy);
 
     if (matcher is ConditionID) {
       // A single row: only a positive `offset` can change the result.
@@ -1896,6 +1932,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
       );
     }
 
@@ -1908,6 +1945,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
       );
     }
 
@@ -1952,8 +1990,11 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     offset = resolveSelectOffset(page: page, offset: offset, limit: limit);
+    // Validated for every matcher, as [select] does:
+    orderBy = resolveSelectOrderBy(orderBy);
 
     if (matcher is ConditionID) {
       var id = matcher.resolveIDValue(
@@ -1963,6 +2004,22 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
       return existsID(transaction: transaction, id).resolveMapped(
         (exists) => exists && (offset == null || offset <= 0) ? [id] : [],
       );
+    }
+
+    if (matcher is ConditionIdIN && orderBy != null) {
+      // Ordering by a field needs its values: the entities are selected
+      // (ordered and paginated by the adapter), then mapped to their IDs.
+      return select(
+        matcher,
+        parameters: parameters,
+        positionalParameters: positionalParameters,
+        namedParameters: namedParameters,
+        transaction: transaction,
+        limit: limit,
+        offset: offset,
+        orderDirection: orderDirection,
+        orderBy: orderBy,
+      ).resolveMapped((os) => os.map((o) => getEntityID(o) as I).toList());
     }
 
     if (matcher is ConditionIdIN) {
@@ -2067,6 +2124,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     var ids = matcher.idsValues.nonNulls.toList();
     if (ids.isEmpty) return <O>[];
@@ -2085,6 +2143,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
         preFinish: (results) {
           return resolveEntities(
             op.transaction,
@@ -2112,6 +2171,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     int? offset,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
   }) {
     final (op, resolutionRulesResolved) = newSelectOperation(
       transaction,
@@ -2126,6 +2186,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
         offset: offset,
         orderByID: orderByID,
         orderDirection: orderDirection,
+        orderBy: orderBy,
         preFinish: (results) {
           return resolveEntities(
             op.transaction,
@@ -2152,6 +2213,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     int? page,
     bool? orderByID,
     OrderDirection? orderDirection,
+    String? orderBy,
     EntityResolutionRules? resolutionRules,
     // NOTE: `transaction` is not forwarded, preserving the pre-existing
     // behavior of this method.
@@ -2162,6 +2224,7 @@ class DBEntityRepository<O extends Object> extends EntityRepository<O>
     page: page,
     orderByID: orderByID,
     orderDirection: orderDirection,
+    orderBy: orderBy,
     resolutionRules: resolutionRules,
   );
 

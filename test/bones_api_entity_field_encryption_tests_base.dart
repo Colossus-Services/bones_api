@@ -544,6 +544,34 @@ void runEncryptedFieldAdapterTests(
       expect((await repo.selectByID(1))?.secret, equals('s1'));
     });
 
+    test('not orderable (orderBy), on any adapter', () async {
+      EntityFieldCipher.global = encryptionTestCipher();
+
+      var p = await openProvider();
+      var repo = p.cardRepository;
+
+      await repo.store(EncryptedCard(id: 1, holder: 'Joe', secret: 's1'));
+      await repo.store(EncryptedCard(id: 2, holder: 'Ann', secret: 's2'));
+
+      // Its ciphertext has no meaningful order: refused, also by the object
+      // adapters (no SQL), for every select form.
+      expect(() => repo.selectAll(orderBy: 'secret'), throwsArgumentError);
+      expect(
+        () => repo.select(ConditionIdIN([1, 2]), orderBy: 'secret'),
+        throwsArgumentError,
+      );
+      expect(
+        () => repo.selectIDsBy(ConditionIdIN([1, 2]), orderBy: 'secret'),
+        throwsArgumentError,
+      );
+
+      // A plain field orders:
+      expect(
+        (await repo.selectAll(orderBy: 'holder')).map((c) => c.id).toList(),
+        equals([2, 1]),
+      );
+    });
+
     test('queryable only by null or empty', () async {
       EntityFieldCipher.global = encryptionTestCipher();
 

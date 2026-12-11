@@ -5205,6 +5205,98 @@ Future<bool> runAdapterTests(
         expect(() => selectIDs(page: 0, limit: 2), throwsArgumentError);
       });
 
+      test('Pagination: orderBy a field (ties by ID), JOIN, errors', () async {
+        final campaignRepo = entityRepositoryProvider.campaignAPIRepository;
+        final campaignConfigRepo =
+            entityRepositoryProvider.campaignConfigAPIRepository;
+
+        var cfgId = await campaignConfigRepo.store(CampaignConfig(open: true));
+
+        // Names out of ID order, with ties (broken by the ID):
+        var names = ['ORD-C', 'ORD-A', 'ORD-B', 'ORD-A', 'ORD-C'];
+        var ids = <int>[];
+        for (var name in names) {
+          ids.add(
+            await campaignRepo.store(Campaign(name, config: cfgId)) as int,
+          );
+        }
+        expect(ids, orderedEquals([...ids]..sort()));
+
+        List<int> at(List<int> positions) => [
+          for (var p in positions) ids[p - 1],
+        ];
+
+        Future<List<Object?>> selectByName({
+          String query = ' id >= ? ',
+          List<Object?>? parameters,
+          OrderDirection? orderDirection,
+          int? limit,
+          int? offset,
+          int? page,
+        }) async {
+          var sel = await campaignRepo.selectByQuery(
+            query,
+            parameters: parameters ?? [ids.first],
+            orderBy: 'name',
+            orderDirection: orderDirection,
+            limit: limit,
+            offset: offset,
+            page: page,
+          );
+          return sel.map((e) => e.id).toList();
+        }
+
+        const desc = OrderDirection.descending;
+
+        expect(await selectByName(), equals(at([2, 4, 3, 1, 5])));
+        expect(
+          await selectByName(orderDirection: desc),
+          equals(at([5, 1, 3, 4, 2])),
+        );
+
+        // With the pagination (an `offset` alone: MySQL's `LIMIT` path):
+        expect(await selectByName(limit: 2), equals(at([2, 4])));
+        expect(await selectByName(offset: 3), equals(at([1, 5])));
+        expect(
+          await selectByName(orderDirection: desc, limit: 2, page: 2),
+          equals(at([3, 4])),
+        );
+
+        // Through a `JOIN` (a condition over the referenced config): ordered
+        // by the main table's column.
+        expect(
+          await selectByName(
+            query: ' config.open == ? && id >= ? ',
+            parameters: [true, ids.first],
+            orderDirection: desc,
+          ),
+          equals(at([5, 1, 3, 4, 2])),
+        );
+
+        expect(
+          (await campaignRepo.selectIDsByQuery<int>(
+            ' id >= ? ',
+            parameters: [ids.first],
+            orderBy: 'name',
+            limit: 3,
+          )).toList(),
+          equals(at([2, 4, 3])),
+        );
+
+        // A reference (no order of its own) and an unknown field: refused.
+        for (var field in ['config', 'nope']) {
+          expect(
+            () => campaignRepo.selectByQuery(
+              ' id >= ? ',
+              parameters: [ids.first],
+              orderBy: field,
+            ),
+            throwsArgumentError,
+            reason: field,
+          );
+        }
+      });
+
       test('Pagination: JOIN, eager resolution and stability', () async {
         final campaignRepo = entityRepositoryProvider.campaignAPIRepository;
         final campaignConfigRepo =
@@ -5464,6 +5556,43 @@ Future<bool> runAdapterTests(
           ),
           isEmpty,
         );
+
+        // `orderBy` on the object adapters (the stored JSON, ordered by the
+        // field's value, then by ID): select all, by IDs, and IDs only.
+        const desc = OrderDirection.descending;
+        var byField = await photoRepo.selectAll(
+          orderBy: 'id',
+          orderDirection: desc,
+        );
+        expect(
+          byField.map((e) => e.id).where(ids.contains).toList(),
+          equals(ids.reversed.toList()),
+        );
+
+        var byIDsOrdered = await photoRepo.entityRepository.select(
+          ConditionIdIN(ids),
+          orderBy: 'id',
+          orderDirection: desc,
+          limit: 2,
+        );
+        expect(
+          byIDsOrdered.map((e) => e.id).toList(),
+          equals(ids.reversed.take(2).toList()),
+        );
+
+        var idsOrdered = await photoRepo.entityRepository.selectIDsBy<String>(
+          ConditionIdIN(ids),
+          orderBy: 'id',
+          orderDirection: desc,
+          offset: 1,
+          limit: 2,
+        );
+        expect(
+          idsOrdered.toList(),
+          equals(ids.reversed.skip(1).take(2).toList()),
+        );
+
+        expect(() => photoRepo.selectAll(orderBy: 'nope'), throwsArgumentError);
       });
 
       test('RegExp conditions: =~ /.../ and !~ /.../', () async {

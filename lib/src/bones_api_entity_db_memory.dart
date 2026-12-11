@@ -1186,7 +1186,15 @@ class DBSQLMemoryAdapter extends DBSQLAdapter<DBSQLMemoryAdapterContext>
     }
 
     // The `ORDER BY` must be applied before the `OFFSET`/`LIMIT`,
-    // which is what makes an offset-based pagination stable:
+    // which is what makes an offset-based pagination stable. An `orderBy`
+    // select orders by its column, then by ID. The rows hold SQL values (a
+    // `Decimal` as its `String`): parsed back by the column's type
+    // (`toOrderFieldValue`) and compared as the SQL engines do
+    // (`compareFieldValues`).
+    var orderByColumn = sql.orderByColumn;
+    var orderByType = orderByColumn == null
+        ? null
+        : tableScheme?.fieldsTypes[orderByColumn];
     var sel = applySelectOrderAndPagination(
       itr,
       (e) => e[tableScheme?.idFieldName ?? 'id'],
@@ -1194,6 +1202,10 @@ class DBSQLMemoryAdapter extends DBSQLAdapter<DBSQLMemoryAdapterContext>
       offset: sql.offset,
       orderByID: sql.orderByID,
       orderDirection: sql.orderDirection,
+      orderByGetter: orderByColumn == null
+          ? null
+          : (Map<String, dynamic> e) =>
+                toOrderFieldValue(e[orderByColumn], orderByType),
     ).toList();
 
     return sel;
