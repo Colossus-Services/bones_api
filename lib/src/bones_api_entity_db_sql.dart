@@ -2181,11 +2181,16 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       verbose: !DBAdapter.auxiliaryMode,
     );
 
-    // `sqls` is already in hierarchical order (built by
-    // `toHierarchicalOrder`): ordering it again gives the same order, as
-    // `toHierarchicalOrder` sorts its input by name first, and it costs a
-    // whole graph walk (seconds at boot on a DB with ~200 tables).
-    var orderIndex = {for (var (i, r) in sqls.keys.indexed) r: i};
+    // The map of this class' `generateEntityRepositoresCreateTableSQLs` is
+    // already in hierarchical order: ordering it again gives the same order
+    // (`toHierarchicalOrder` sorts its input by name first) and costs a whole
+    // graph walk (seconds at boot on a DB with ~200 tables). A map from an
+    // override may be in any order: ordered here, as before.
+    var ordered = _inHierarchicalOrder[sqls] == true
+        ? sqls.keys
+        : sqls.entries.toHierarchicalOrder().map((e) => e.key);
+
+    var orderIndex = {for (var (i, r) in ordered.indexed) r: i};
 
     repositories.sort((a, b) {
       var i1 = orderIndex[a] ?? -1;
@@ -2199,26 +2204,43 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
     return repositories;
   }
 
-  /// Generates the [CreateTableSQL] for each [EntityRepository].
-  /// See [entityRepositories].
+  /// Marks the maps returned by this class'
+  /// [generateEntityRepositoresCreateTableSQLs], already in hierarchical
+  /// order, so that [entityRepositoriesBuildOrder] doesn't order them again
+  /// (a map from an override is ordered there). An [Expando]: it doesn't
+  /// keep the maps alive.
+  static final Expando<bool> _inHierarchicalOrder = Expando<bool>(
+    'inHierarchicalOrder',
+  );
+
+  /// Generates the [CreateTableSQL] for each [EntityRepository], in
+  /// hierarchical order (`toHierarchicalOrder`: a table after the tables it
+  /// depends on). See [entityRepositories].
+  /// - An override that changes the map returned by `super` must return a
+  ///   new map: the one of `super` is trusted to be in hierarchical order.
   Map<EntityRepository, CreateTableSQL>
   generateEntityRepositoresCreateTableSQLs({
     bool ifNotExists = true,
     bool sortColumns = true,
     bool verbose = false,
-  }) => entityRepositories
-      .map(
-        (r) => MapEntry<EntityRepository, CreateTableSQL>(
-          r,
-          generateCreateTableSQL(
-            entityRepository: r,
-            ifNotExists: ifNotExists,
-            sortColumns: sortColumns,
+  }) {
+    var sqls = entityRepositories
+        .map(
+          (r) => MapEntry<EntityRepository, CreateTableSQL>(
+            r,
+            generateCreateTableSQL(
+              entityRepository: r,
+              ifNotExists: ifNotExists,
+              sortColumns: sortColumns,
+            ),
           ),
-        ),
-      )
-      .toHierarchicalOrder(verbose: verbose)
-      .toMapFromEntries();
+        )
+        .toHierarchicalOrder(verbose: verbose)
+        .toMapFromEntries();
+
+    _inHierarchicalOrder[sqls] = true;
+    return sqls;
+  }
 
   /// Generate all the SQLs to create the tables.
   @override

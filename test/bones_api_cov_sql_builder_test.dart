@@ -152,11 +152,37 @@ class _DialectAdapter extends DBSQLMemoryAdapter {
   SQLDialect get dialect => _dialect;
 }
 
+/// A [_DialectAdapter] whose `generateEntityRepositoresCreateTableSQLs`
+/// override returns a new map in reversed order (not hierarchical).
+class _ReversedSQLsAdapter extends _DialectAdapter {
+  _ReversedSQLsAdapter(super._dialect, {super.parentRepositoryProvider});
+
+  @override
+  Map<EntityRepository, CreateTableSQL>
+  generateEntityRepositoresCreateTableSQLs({
+    bool ifNotExists = true,
+    bool sortColumns = true,
+    bool verbose = false,
+  }) => Map.fromEntries(
+    super
+        .generateEntityRepositoresCreateTableSQLs(
+          ifNotExists: ifNotExists,
+          sortColumns: sortColumns,
+          verbose: verbose,
+        )
+        .entries
+        .toList()
+        .reversed,
+  );
+}
+
 class _Provider extends EntityRepositoryProvider {
   late final _DialectAdapter adapter;
 
-  _Provider([SQLDialect dialect = _pg]) {
-    adapter = _DialectAdapter(dialect, parentRepositoryProvider: this);
+  _Provider([SQLDialect dialect = _pg, bool reversedSQLs = false]) {
+    adapter = reversedSQLs
+        ? _ReversedSQLsAdapter(dialect, parentRepositoryProvider: this)
+        : _DialectAdapter(dialect, parentRepositoryProvider: this);
 
     DBSQLEntityRepository<_Owner>(
       adapter,
@@ -539,6 +565,26 @@ void main() {
         var ordered = shuffled.toHierarchicalOrder();
         expect(ordered.isValidOrder, isTrue);
         expect(ordered.map(key).toList(), equals(expected));
+      }
+    });
+
+    test('entityRepositoriesBuildOrder: hierarchical, also from an override '
+        'of generateEntityRepositoresCreateTableSQLs', () {
+      // `item` references `owner`:
+      for (var reversedSQLs in [false, true]) {
+        var adapter = _Provider(_pg, reversedSQLs).adapter;
+
+        var sqls = adapter.generateEntityRepositoresCreateTableSQLs();
+        expect(
+          sqls.keys.map((r) => r.name).toList(),
+          equals(reversedSQLs ? ['item', 'owner'] : ['owner', 'item']),
+        );
+
+        expect(
+          adapter.entityRepositoriesBuildOrder.map((r) => r.name).toList(),
+          equals(['owner', 'item']),
+          reason: 'reversedSQLs: $reversedSQLs',
+        );
       }
     });
   });
