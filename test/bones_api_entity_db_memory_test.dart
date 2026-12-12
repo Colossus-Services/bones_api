@@ -29,14 +29,21 @@ Future<void> main() async {
   await _runTest(false, true, false, false);
   await _runTest(false, true, true, false);
   await _runTest(false, true, true, true);
+
+  // Repositories registered before the ones they reference: the adapter
+  // must order them (broke in 1.42.1 and 1.42.2, with relationship selects
+  // missing rows).
+  await _runTest(true, true, true, false, reversedRegistration: true);
+  await _runTest(false, false, false, false, reversedRegistration: true);
 }
 
 Future<bool> _runTest(
   bool useReflection,
   bool generateTables,
   bool checkTables,
-  bool populateSource,
-) {
+  bool populateSource, {
+  bool reversedRegistration = false,
+}) {
   return runAdapterTests(
     'DBSQLMemory',
     MemoryTestConfig(generateTables: generateTables, checkTables: checkTables),
@@ -58,5 +65,6 @@ Future<bool> _runTest(
     generateTables: generateTables,
     checkTables: checkTables,
     populateSource: populateSource,
+    reversedRegistration: reversedRegistration,
   );
 }
