@@ -1,3 +1,18 @@
+## 1.42.1
+
+Faster boot on a DB with many tables:
+
+- `DBSQLAdapter.entityRepositoriesBuildOrder`: no longer orders the tables a
+  second time. `generateEntityRepositoresCreateTableSQLs` already returns
+  them in `toHierarchicalOrder`, and ordering them again gives the same
+  order (it sorts by name first), at the cost of a whole graph walk: ~1.3s
+  of a 188-table schema's boot (more on a slower server CPU).
+- The rest of the ordering time was in `graph_explorer`'s walk
+  (`walkOutputsOrderFrom`), ~1.3s → ~50ms in `graph_explorer` 1.2.1 (same
+  order), picked up by the `^1.2.0` constraint once published.
+- Test: `toHierarchicalOrder` is deterministic, the same order whatever the
+  input order (new instances, shuffled).
+
 ## 1.42.0
 
 Ordering by a field: the `select*` methods (and `paginate*`) take
