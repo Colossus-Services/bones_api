@@ -61,8 +61,14 @@ class TestEntityRepositoryProvider extends DBSQLEntityRepositoryProvider {
     this.orderEntityHandler,
     this.sqlAdapterCreator,
     this.dbPort,
-    this.dbConfig,
-  );
+    this.dbConfig, {
+    this.reversedRegistration = false,
+  });
+
+  /// Registers the repositories in reverse order: each one before the ones
+  /// it references (`user` before `address` and `role`), so the adapter
+  /// must order them itself (`entityRepositoriesBuildOrder`).
+  final bool reversedRegistration;
 
   @override
   Map<String, dynamic> get adapterConfig => {};
@@ -77,30 +83,41 @@ class TestEntityRepositoryProvider extends DBSQLEntityRepositoryProvider {
   List<DBSQLEntityRepository<Object>> buildRepositories(
     DBSQLAdapter<Object> adapter,
   ) {
-    return _repositories ??= [
-      DBSQLEntityRepository<Store>(adapter, 'store', storeEntityHandler),
-      DBSQLEntityRepository<Address>(adapter, 'address', addressEntityHandler),
-      DBSQLEntityRepository<Role>(adapter, 'role', roleEntityHandler),
-      DBSQLEntityRepository<UserInfo>(
+    // Builders, not instances: a repository registers itself in the adapter
+    // when created, so `reversedRegistration` must create them in reverse.
+    var builders = <DBSQLEntityRepository<Object> Function()>[
+      () => DBSQLEntityRepository<Store>(adapter, 'store', storeEntityHandler),
+      () => DBSQLEntityRepository<Address>(
+        adapter,
+        'address',
+        addressEntityHandler,
+      ),
+      () => DBSQLEntityRepository<Role>(adapter, 'role', roleEntityHandler),
+      () => DBSQLEntityRepository<UserInfo>(
         adapter,
         'user_info',
         userInfoEntityHandler,
       ),
-      DBSQLEntityRepository<User>(adapter, 'user', userEntityHandler),
+      () => DBSQLEntityRepository<User>(adapter, 'user', userEntityHandler),
       // Order-related tables
-      DBSQLEntityRepository<CampaignConfig>(
+      () => DBSQLEntityRepository<CampaignConfig>(
         adapter,
         'campaign_config',
         campaignConfigEntityHandler,
       ),
-      DBSQLEntityRepository<Campaign>(
+      () => DBSQLEntityRepository<Campaign>(
         adapter,
         'campaign',
         campaignEntityHandler,
       ),
-      DBSQLEntityRepository<Bonus>(adapter, 'bonus', bonusEntityHandler),
-      DBSQLEntityRepository<Item>(adapter, 'item', itemEntityHandler),
-      DBSQLEntityRepository<Order>(adapter, 'order', orderEntityHandler),
+      () => DBSQLEntityRepository<Bonus>(adapter, 'bonus', bonusEntityHandler),
+      () => DBSQLEntityRepository<Item>(adapter, 'item', itemEntityHandler),
+      () => DBSQLEntityRepository<Order>(adapter, 'order', orderEntityHandler),
+    ];
+
+    return _repositories ??= [
+      for (var build in reversedRegistration ? builders.reversed : builders)
+        build(),
     ].asUnmodifiableListView();
   }
 
@@ -164,8 +181,9 @@ TestEntityRepositoryProvider createEntityRepositoryProvider(
   bool entityByReflection,
   DBAdapterCreator<DBSQLAdapter> sqlAdapterCreator,
   int dbPort,
-  Map<String, dynamic>? dbConfig,
-) => entityByReflection
+  Map<String, dynamic>? dbConfig, {
+  bool reversedRegistration = false,
+}) => entityByReflection
     ? TestEntityRepositoryProvider(
         Store$reflection().entityHandler,
         Address$reflection().entityHandler,
@@ -180,6 +198,7 @@ TestEntityRepositoryProvider createEntityRepositoryProvider(
         sqlAdapterCreator,
         dbPort,
         dbConfig,
+        reversedRegistration: reversedRegistration,
       )
     : TestEntityRepositoryProvider(
         storeEntityHandler..inspectObject(Store.empty()),
@@ -195,6 +214,7 @@ TestEntityRepositoryProvider createEntityRepositoryProvider(
         sqlAdapterCreator,
         dbPort,
         dbConfig,
+        reversedRegistration: reversedRegistration,
       );
 
 TestEntityRepositoryProvider2 createEntityRepositoryProvider2(
@@ -300,6 +320,7 @@ Future<bool> runAdapterTests(
   required bool generateTables,
   required bool populateSource,
   Map<String, Future<void> Function(DBSQLAdapter sqlAdapter)>? adapterTests,
+  bool reversedRegistration = false,
 }) async {
   _log.handler.logToConsole();
   LoggerHandler.disableLogQueue();
@@ -323,7 +344,7 @@ Future<bool> runAdapterTests(
   var testDomain = '${dbName.toLowerCase()}.com';
 
   group(
-    'SQLAdapter[$dbName${entityByReflection ? '+reflection' : ''}${generateTables ? '+generateTables' : ''}${checkTables ? '+checkTables' : ''}${populateSource ? '+populateSource' : ''}]',
+    'SQLAdapter[$dbName${entityByReflection ? '+reflection' : ''}${generateTables ? '+generateTables' : ''}${checkTables ? '+checkTables' : ''}${populateSource ? '+populateSource' : ''}${reversedRegistration ? '+reversedRegistration' : ''}]',
     () {
       late final TestEntityRepositoryProvider entityRepositoryProvider;
       late final TestEntityRepositoryProvider2 entityRepositoryProvider2;
@@ -357,6 +378,7 @@ Future<bool> runAdapterTests(
           sqlAdapterCreator,
           dbPort,
           dbConfig,
+          reversedRegistration: reversedRegistration,
         );
 
         entityRepositoryProvider2 = createEntityRepositoryProvider2(
@@ -396,6 +418,48 @@ Future<bool> runAdapterTests(
 
         await testConfigDB.stop();
       });
+
+      test(
+        'entityRepositoriesBuildOrder: after the tables referenced',
+        () async {
+          var sqlAdapter = await entityRepositoryProvider.adapter;
+
+          var buildOrder = sqlAdapter.entityRepositoriesBuildOrder;
+          var position = {for (var (i, r) in buildOrder.indexed) r.name: i};
+
+          expect(
+            position.keys,
+            containsAll(['store', 'address', 'role', 'user_info', 'user']),
+          );
+
+          // The tables each `CREATE TABLE` references (its own foreign keys)
+          // must be built before it. Not the ones of its relationship tables:
+          // those are created after both sides (`address` before `store` is
+          // valid, for `address__stores__rel`).
+          for (var (i, r) in buildOrder.indexed) {
+            var createTable = sqlAdapter.generateCreateTableSQL(
+              entityRepository: r,
+            );
+            for (var t in createTable.referenceTables) {
+              var tPosition = position[t];
+              if (tPosition == null || t == r.name) continue;
+              expect(
+                tPosition,
+                lessThan(i),
+                reason:
+                    '`${r.name}` references `$t`: '
+                    '${buildOrder.map((e) => e.name).toList()}',
+              );
+            }
+          }
+
+          // The ones known in the test entities (`user` references `address`,
+          // `role` and `user_info`):
+          expect(position['user']!, greaterThan(position['address']!));
+          expect(position['user']!, greaterThan(position['user_info']!));
+          expect(position['user']!, greaterThan(position['role']!));
+        },
+      );
 
       test('initialization: the providers, adapter and repositories', () async {
         var sqlAdapter = await entityRepositoryProvider.adapter;

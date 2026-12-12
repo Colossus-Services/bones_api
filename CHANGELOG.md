@@ -1,3 +1,23 @@
+## 1.42.3
+
+**Fix (regression in 1.42.1 and 1.42.2):** `entityRepositoriesBuildOrder` returned
+the repositories in their registration order instead of the hierarchical
+order (a table after the tables it references). An app that registers a
+repository before the ones it references could then miss relationship rows
+in its selects (e.g. `user.addresses =~ [?]` returning nothing), with access
+checks built on them passing wrongly. Upgrade from 1.42.1 and 1.42.2.
+
+- `SQLBuilderIterableMapEntryExtension.toHierarchicalOrder` / `bestOrder`:
+  iterate their input once. Given a lazy `Iterable` that creates the
+  `CreateTableSQL`s on each iteration (`entityRepositories.map(...)` in
+  `generateEntityRepositoresCreateTableSQLs`), the second iteration created
+  other instances than the ordered ones: every `indexOf` was `-1`, and the
+  entries kept their input order. Until 1.42.0, `entityRepositoriesBuildOrder`
+  ordered that map again (over a concrete map), which hid it; 1.42.1 removed
+  that second ordering.
+- Tests: both methods over a lazy `Iterable` (ordered, iterated once), and
+  `entityRepositoriesBuildOrder` with a dependent repository registered first.
+
 ## 1.42.2
 
 - `graph_explorer: ^1.2.1` (was `^1.2.0`): requires the faster walk that

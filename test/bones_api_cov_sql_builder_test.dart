@@ -179,12 +179,17 @@ class _ReversedSQLsAdapter extends _DialectAdapter {
 class _Provider extends EntityRepositoryProvider {
   late final _DialectAdapter adapter;
 
-  _Provider([SQLDialect dialect = _pg, bool reversedSQLs = false]) {
+  /// - [itemFirst]: registers `item` (that references `owner`) first.
+  _Provider([
+    SQLDialect dialect = _pg,
+    bool reversedSQLs = false,
+    bool itemFirst = false,
+  ]) {
     adapter = reversedSQLs
         ? _ReversedSQLsAdapter(dialect, parentRepositoryProvider: this)
         : _DialectAdapter(dialect, parentRepositoryProvider: this);
 
-    DBSQLEntityRepository<_Owner>(
+    void registerOwner() => DBSQLEntityRepository<_Owner>(
       adapter,
       'owner',
       GenericEntityHandler<_Owner>(
@@ -193,7 +198,7 @@ class _Provider extends EntityRepositoryProvider {
       ),
     );
 
-    DBSQLEntityRepository<_Item>(
+    void registerItem() => DBSQLEntityRepository<_Item>(
       adapter,
       'item',
       GenericEntityHandler<_Item>(
@@ -201,6 +206,14 @@ class _Provider extends EntityRepositoryProvider {
         sampleEntity: _Item(),
       ),
     );
+
+    if (itemFirst) {
+      registerItem();
+      registerOwner();
+    } else {
+      registerOwner();
+      registerItem();
+    }
 
     addTearDown(() {
       adapter.close();
@@ -568,23 +581,64 @@ void main() {
       }
     });
 
+    test('bestOrder / toHierarchicalOrder of a lazy Iterable of entries', () {
+      // A lazy `Iterable` creating new `CreateTableSQL`s on each iteration
+      // (as `entityRepositories.map(...)`), dependents first:
+      var created = 0;
+      var lazy = ['d', 'c', 'b', 'a'].map((name) {
+        created++;
+        var refs = const {
+          'd': ['a', 'c'],
+          'c': ['b'],
+          'b': ['a'],
+          'a': <String>[],
+        }[name]!;
+        return MapEntry(
+          name,
+          CreateTableSQL(_pg, name, [
+            _column(name, 'id'),
+            for (var r in refs) _column(name, '${r}_id', ref: r),
+          ]),
+        );
+      });
+
+      expect(
+        lazy.toHierarchicalOrder().map((e) => e.key).toList(),
+        equals(['a', 'b', 'c', 'd']),
+      );
+      // Iterated once (4 entries):
+      expect(created, equals(4));
+
+      created = 0;
+      expect(
+        lazy.bestOrder().map((e) => e.key).toList(),
+        equals(['a', 'b', 'c', 'd']),
+      );
+      expect(created, equals(4));
+    });
+
     test('entityRepositoriesBuildOrder: hierarchical, also from an override '
         'of generateEntityRepositoresCreateTableSQLs', () {
-      // `item` references `owner`:
-      for (var reversedSQLs in [false, true]) {
-        var adapter = _Provider(_pg, reversedSQLs).adapter;
+      // `item` references `owner`. Registered in the hierarchical order and
+      // not (`itemFirst`: the case that broke in 1.42.1 and 1.42.2).
+      for (var itemFirst in [false, true]) {
+        for (var reversedSQLs in [false, true]) {
+          var reason = 'itemFirst: $itemFirst ; reversedSQLs: $reversedSQLs';
+          var adapter = _Provider(_pg, reversedSQLs, itemFirst).adapter;
 
-        var sqls = adapter.generateEntityRepositoresCreateTableSQLs();
-        expect(
-          sqls.keys.map((r) => r.name).toList(),
-          equals(reversedSQLs ? ['item', 'owner'] : ['owner', 'item']),
-        );
+          var sqls = adapter.generateEntityRepositoresCreateTableSQLs();
+          expect(
+            sqls.keys.map((r) => r.name).toList(),
+            equals(reversedSQLs ? ['item', 'owner'] : ['owner', 'item']),
+            reason: reason,
+          );
 
-        expect(
-          adapter.entityRepositoriesBuildOrder.map((r) => r.name).toList(),
-          equals(['owner', 'item']),
-          reason: 'reversedSQLs: $reversedSQLs',
-        );
+          expect(
+            adapter.entityRepositoriesBuildOrder.map((r) => r.name).toList(),
+            equals(['owner', 'item']),
+            reason: reason,
+          );
+        }
       }
     });
   });

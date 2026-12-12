@@ -877,10 +877,13 @@ extension SQLBuilderMapExtension<K> on Map<K, CreateTableSQL> {
 extension SQLBuilderIterableMapEntryExtension<K>
     on Iterable<MapEntry<K, CreateTableSQL>> {
   List<MapEntry<K, CreateTableSQL>> bestOrder() {
-    var allSQLs = expand((e) => e.value.allSQLBuilders).toList();
+    // Iterated once: see `toHierarchicalOrder`.
+    final entries = toList();
+
+    var allSQLs = entries.expand((e) => e.value.allSQLBuilders).toList();
     allSQLs.bestOrder();
 
-    var ordered = sorted((a, b) {
+    var ordered = entries.sorted((a, b) {
       var i1 = allSQLs.indexOf(a.value);
       var i2 = allSQLs.indexOf(b.value);
       var cmp = i1.compareTo(i2);
@@ -893,11 +896,19 @@ extension SQLBuilderIterableMapEntryExtension<K>
   List<MapEntry<K, CreateTableSQL>> toHierarchicalOrder({
     bool verbose = false,
   }) {
-    var allSQLs = expand((e) => e.value.allSQLBuilders)
+    // Iterated once: this may be a lazy `Iterable` that creates the
+    // `CreateTableSQL`s on each iteration (as `entityRepositories.map(...)`
+    // in `generateEntityRepositoresCreateTableSQLs`). Iterated twice, the
+    // ordered `allSQLs` were other instances than the sorted entries': every
+    // `indexOf` was `-1`, and the entries kept their input order.
+    final entries = toList();
+
+    var allSQLs = entries
+        .expand((e) => e.value.allSQLBuilders)
         .toList()
         .toHierarchicalOrder(verbose: verbose);
 
-    var ordered = sorted((a, b) {
+    var ordered = entries.sorted((a, b) {
       var i1 = allSQLs.indexOf(a.value);
       var i2 = allSQLs.indexOf(b.value);
       var cmp = i1.compareTo(i2);
