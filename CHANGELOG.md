@@ -1,3 +1,9 @@
+## 1.42.2
+
+- `graph_explorer: ^1.2.1` (was `^1.2.0`): requires the faster walk that
+  orders the tables at boot (`walkOutputsOrderFrom` ~1.3s → ~50ms on a
+  188-table schema, same order), so an app upgrading bones_api also gets it.
+
 ## 1.42.1
 
 Faster boot on a DB with many tables:
