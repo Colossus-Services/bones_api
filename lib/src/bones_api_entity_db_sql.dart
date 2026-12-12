@@ -2181,11 +2181,15 @@ abstract class DBSQLAdapter<C extends Object> extends DBRelationalAdapter<C>
       verbose: !DBAdapter.auxiliaryMode,
     );
 
-    var ordered = sqls.entries.toHierarchicalOrder().map((e) => e.key).toList();
+    // `sqls` is already in hierarchical order (built by
+    // `toHierarchicalOrder`): ordering it again gives the same order, as
+    // `toHierarchicalOrder` sorts its input by name first, and it costs a
+    // whole graph walk (seconds at boot on a DB with ~200 tables).
+    var orderIndex = {for (var (i, r) in sqls.keys.indexed) r: i};
 
     repositories.sort((a, b) {
-      var i1 = ordered.indexOf(a);
-      var i2 = ordered.indexOf(b);
+      var i1 = orderIndex[a] ?? -1;
+      var i2 = orderIndex[b] ?? -1;
       var cmp = i1.compareTo(i2);
       return cmp;
     });

@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:math';
+
 import 'package:bones_api/bones_api.dart';
 import 'package:test/test.dart';
 
@@ -497,6 +499,47 @@ void main() {
       loop.bestOrder();
       expect(loop, hasLength(2));
       expect(loop.invalidSQLsOrder(), isNotEmpty);
+    });
+
+    test('toHierarchicalOrder: deterministic, whatever the input order', () {
+      // A diamond (`d` -> `b`, `c` -> `a`), a relationship table and
+      // indexes: the walk expands side roots and sorts by dependency.
+      CreateTableSQL table(String name, List<String> refs) =>
+          CreateTableSQL(_pg, name, [
+            _column(name, 'id'),
+            for (var r in refs) _column(name, '${r}_id', ref: r),
+          ]);
+
+      List<SQLBuilder> sqls() {
+        var a = table('a', []);
+        var b = table('b', ['a']);
+        var c = table('c', ['a']);
+        var d = table('d', ['b', 'c']);
+        var e = table('e', []);
+        d.indexes = [
+          CreateIndexSQL(_pg, 'd', 'b_id', 'd__b_id__idx'),
+          CreateIndexSQL(_pg, 'd', 'c_id', 'd__c_id__idx'),
+        ];
+        b.relationships = [
+          table('b__e__rel', ['b', 'e']),
+        ];
+        return [a, b, c, d, e].expand((t) => t.allSQLBuilders).toList();
+      }
+
+      String key(SQLBuilder s) => s.buildSQL(multiline: false);
+
+      var expected = sqls().toHierarchicalOrder().map(key).toList();
+      expect(sqls().toList().isValidOrder, isFalse);
+      expect(expected, hasLength(sqls().length));
+
+      var r = Random(123);
+      for (var i = 0; i < 20; i++) {
+        // New instances (other identity `hashCode`s) in another order:
+        var shuffled = sqls()..shuffle(r);
+        var ordered = shuffled.toHierarchicalOrder();
+        expect(ordered.isValidOrder, isTrue);
+        expect(ordered.map(key).toList(), equals(expected));
+      }
     });
   });
 
