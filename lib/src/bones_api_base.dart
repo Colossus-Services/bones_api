@@ -56,7 +56,7 @@ typedef APILogger = void Function(
 /// Bones API Library class.
 class BonesAPI {
   // ignore: constant_identifier_names
-  static const String VERSION = '1.42.2';
+  static const String VERSION = '1.42.3';
 
   static bool _boot = false;
 
