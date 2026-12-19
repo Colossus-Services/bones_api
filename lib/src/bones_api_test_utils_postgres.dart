@@ -20,7 +20,13 @@ class APITestConfigDockerPostgreSQL
   /// Runtime Postgres configuration: `-c max_connections=$maxConnections`
   int? maxConnections;
 
-  /// Runtime Postgres configuration: `-c log_statement=$logStatement`
+  /// Runtime Postgres configuration: `-c log_statement=$logStatement`.
+  ///
+  /// Ignored if [shared]: the container runs the statements of every test
+  /// file of the run, and every configuration follows its output, so
+  /// `log_statement=all` would make each of them receive (and keep) the
+  /// statements of all the others. To log statements anyway, pass
+  /// `log_statement` in [settings].
   String? logStatement;
 
   /// Further runtime settings, each passed as `-c key=value`.
@@ -70,7 +76,7 @@ class APITestConfigDockerPostgreSQL
   int get processId => pid;
 
   /// If [shared]: the container is [ephemeral], with [sharedMaxConnections]
-  /// unless [maxConnections] is set.
+  /// unless [maxConnections] is set, and without [logStatement].
   @override
   PostgreSQLContainerConfig createDBContainerConfig(int dbPort) =>
       PostgreSQLContainerConfig(
@@ -82,7 +88,8 @@ class APITestConfigDockerPostgreSQL
         postgresPort: postgresPort,
         maxConnections:
             maxConnections ?? (shared ? sharedMaxConnections : null),
-        logStatement: logStatement,
+        // Not if shared: see [logStatement].
+        logStatement: shared ? null : logStatement,
         settings: settings,
         initdbArgs: initdbArgs,
         ephemeral: ephemeral || shared,

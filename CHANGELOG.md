@@ -18,9 +18,16 @@
     MySQL) unless set. `cleanContainer`, `containerNamePrefix` (except as the
     database name prefix) and `dockerChosenPort` don't apply.
   - `runSQL`, `createTableSQL` and `listTables` work on the config's database.
+  - Every config follows the same container's output: it isn't logged on
+    each start (only when the container isn't ready, or its database can't
+    be created), and each config keeps at most
+    `APITestConfigDockerDB.sharedOutputLimit` (200) lines of STDOUT/STDERR.
+  - `APITestConfigDockerPostgreSQL.logStatement` is ignored (each config
+    would receive the statements of every test file); `log_statement` in
+    `settings` still applies.
   - `APITestConfigDockerDB`: `shared`, `processId`, `containerRunOptions`,
     `newSharedDatabaseName`, `sharedDatabaseName`, `createSharedDatabase`,
-    `dropSharedDatabase` and `labelSharedProcess`.
+    `dropSharedDatabase`, `labelSharedProcess` and `sharedOutputLimit`.
 - `APITestConfigDockerMySQL.listTables`: drops the `Tables_in_<database>`
   header of any database (was only `mydb`).
 - Tests: the PostgreSQL test files run with `shared` when

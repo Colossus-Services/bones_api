@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:bones_api/bones_api_test_mysql.dart';
 import 'package:bones_api/bones_api_test_postgres.dart';
+import 'package:logging/logging.dart';
 import 'package:test/test.dart';
 
 /// Runs the shared-container checks of the test file [fileTag] (`a`, `b`),
@@ -72,7 +73,17 @@ Future<void> _checkSharedConfig(
 ) async {
   var starter = config.createAPIRootStarter((apiConfig) => _TestAPI(apiConfig));
 
-  expect(await starter.start(), isTrue);
+  // The start's log records: a shared container's output isn't dumped.
+  var startLogs = <String>[];
+  var logSubscription = Logger.root.onRecord.listen(
+    (r) => startLogs.add(r.message),
+  );
+
+  try {
+    expect(await starter.start(), isTrue);
+  } finally {
+    await logSubscription.cancel();
+  }
 
   try {
     var container = config.container!;
@@ -80,6 +91,20 @@ Future<void> _checkSharedConfig(
 
     expect(container.isShared, isTrue);
     expect(config.dbName, equals(database));
+
+    expect(startLogs, isNot(contains(contains('[LOGS STDOUT]'))));
+    expect(startLogs, contains(contains('output not logged')));
+
+    // The output kept per configuration is bounded (every configuration of
+    // the run follows the same container):
+    expect(
+      config.stdout?.limit,
+      equals(APITestConfigDockerDB.sharedOutputLimit),
+    );
+    expect(
+      config.stderr?.limit,
+      equals(APITestConfigDockerDB.sharedOutputLimit),
+    );
 
     // The API connects to this file's database, on the shared container:
     var api = starter.apiRoot!;

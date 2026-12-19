@@ -70,6 +70,24 @@ Future<void> main() async {
         containsPair(APITestConfigDockerDB.labelSharedProcess, '$pid'),
       );
 
+      // `logStatement` is ignored when shared (each configuration would
+      // receive the statements of all the others), not otherwise:
+      expect(
+        APITestConfigDockerPostgreSQL(
+          _apiConfigPostgres,
+          shared: true,
+          logStatement: 'all',
+        ).createDBContainerConfig(0).logStatement,
+        isNull,
+      );
+      expect(
+        APITestConfigDockerPostgreSQL(
+          _apiConfigPostgres,
+          logStatement: 'all',
+        ).createDBContainerConfig(0).logStatement,
+        equals('all'),
+      );
+
       // An explicit `maxConnections` wins:
       expect(
         APITestConfigDockerPostgreSQL(

@@ -184,15 +184,42 @@ abstract class APITestConfigDocker<C extends DockerContainer>
 
     var ready = await container.waitReady();
     if (!ready) {
+      // The output is what explains a container that isn't ready, shared
+      // or not:
+      _logContainerOutput(container, logging.Level.SEVERE);
       throw StateError("Container not ready!");
     }
 
     _started = true;
 
+    if (container.isShared) {
+      // A shared container (see `DockerRunOptions.reuse`) serves every
+      // configuration of the run: dumping its output on each start would
+      // log the same (and, as the other configurations use it, growing)
+      // output once per configuration.
+      _log.info(
+        'Container $container: shared${container.isReused ? ' (attached)' : ''}'
+        ', output not logged (STDOUT: ${container.stdout?.entriesLength ?? 0}'
+        ' entries, STDERR: ${container.stderr?.entriesLength ?? 0} entries)',
+      );
+    } else {
+      _logContainerOutput(container, logging.Level.INFO);
+    }
+
+    _log.info('** STARTED> $this');
+
+    return true;
+  }
+
+  /// Logs the whole STDOUT and STDERR of [container] at [level]. Used by
+  /// [startImpl]: on every start of a container of its own, and on a
+  /// container that isn't ready (also a shared one), for the diagnosis.
+  void _logContainerOutput(C container, logging.Level level) {
     var logsStdout = container.stdout?.asString;
     var logsStderr = container.stderr?.asString;
 
-    _log.info(
+    _log.log(
+      level,
       'Container $container LOGS:\n'
       '<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<< [LOGS STDOUT]\n'
       '$logsStdout\n'
@@ -200,10 +227,6 @@ abstract class APITestConfigDocker<C extends DockerContainer>
       '$logsStderr\n'
       '>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> [LOGS END]',
     );
-
-    _log.info('** STARTED> $this');
-
-    return true;
   }
 
   /// [DockerContainer] creation implementation.
@@ -455,7 +478,18 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
   /// - The host port is chosen by Docker; [cleanContainer],
   ///   [containerNamePrefix] and [dockerChosenPort] don't apply. Subclasses
   ///   raise the server's connection limit and make the database ephemeral.
+  /// - The container's output isn't logged on each start (only when it
+  ///   isn't ready), and each configuration keeps at most
+  ///   [sharedOutputLimit] lines of it (see [stdout] and [stderr]).
+  ///   `APITestConfigDockerPostgreSQL` also ignores `logStatement`.
   final bool shared;
+
+  /// The most lines of the [shared] container's output (STDOUT and STDERR,
+  /// each) that a configuration keeps (docker_commander's default: 1000).
+  /// Every configuration of the run follows the same container, which logs
+  /// for all of them: this bounds the memory per configuration. Enough for
+  /// the start-up output read to detect the container ready.
+  static const int sharedOutputLimit = 200;
 
   APITestConfigDockerDB(
     DockerHost dockerHost,
@@ -617,7 +651,10 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
 
     // No name: derived from the configuration, so every test file of this
     // run competes for (and finds) the same container.
-    var container = await containerConfig.run(dockerCommander);
+    var container = await containerConfig.run(
+      dockerCommander,
+      outputLimit: sharedOutputLimit,
+    );
 
     var containerPort = containerConfig.containerPorts?.firstOrNull;
     var hostPort = containerPort != null
@@ -635,6 +672,8 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
 
     var t0 = DateTime.now();
     if (!await createSharedDatabase(container, databaseName)) {
+      // For the diagnosis (the server's errors), before releasing it:
+      _logContainerOutput(container, logging.Level.SEVERE);
       await container.release();
       throw StateError(
         "Can't create database `$databaseName` in the shared $dbType container: $container",
