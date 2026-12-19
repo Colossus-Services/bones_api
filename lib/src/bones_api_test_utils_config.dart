@@ -1,3 +1,5 @@
+import 'dart:math' show Random;
+
 import 'package:async_extension/async_extension.dart';
 import 'package:docker_commander/docker_commander.dart';
 import 'package:logging/logging.dart' as logging;
@@ -435,6 +437,26 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
   /// resources, health check...
   final DockerRunOptions? runOptions;
 
+  /// If `true`, the test files of a `dart test` run share one database
+  /// container, each with a database of its own, instead of each starting
+  /// a container (and waiting for it).
+  ///
+  /// - `dart test` runs every test file in one process: the container is
+  ///   identified by that process ([processId]) and the configuration
+  ///   (image, user, password, settings...), started by the first [start]
+  ///   (exactly one, even when files start at the same moment) and found by
+  ///   the others. See `DockerRunOptions.reuse`.
+  /// - It's removed when the process exits, even if killed: see
+  ///   `DockerRunOptions.stopWhenProcessExits`.
+  /// - Each [start] creates a database with a unique name
+  ///   ([sharedDatabaseName]) and points [dbConfig] at it (`database` and
+  ///   `port`). [stop] drops it (closing its connections) and releases the
+  ///   container, without stopping it.
+  /// - The host port is chosen by Docker; [cleanContainer],
+  ///   [containerNamePrefix] and [dockerChosenPort] don't apply. Subclasses
+  ///   raise the server's connection limit and make the database ephemeral.
+  final bool shared;
+
   APITestConfigDockerDB(
     DockerHost dockerHost,
     this.dbType,
@@ -443,15 +465,89 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
     this.cleanContainer = true,
     this.dockerChosenPort = false,
     this.runOptions,
+    this.shared = false,
   }) : containerNamePrefix =
            containerNamePrefix ?? 'api_test_${dbType.trim().toLowerCase()}',
        super(dockerHost, apiConfig);
 
   static int _containerCounter = 0;
 
+  /// Label of a [shared] container, with the [processId] of the run.
+  static const String labelSharedProcess = 'bones_api.test.shared_process';
+
+  /// The ID (`pid`) of this process: the `dart test` run that shares a
+  /// container (see [shared]). Implemented by the subclasses, where
+  /// `dart:io` is available.
+  int get processId =>
+      throw UnsupportedError('`shared` requires `processId` (`dart:io` `pid`)');
+
+  /// The [runOptions] for the container, with, if [shared], the options
+  /// that share it within this process (see [shared]). Used by the
+  /// subclasses' [createDBContainerConfig].
+  DockerRunOptions? get containerRunOptions {
+    if (!shared) return runOptions;
+
+    var pid = processId;
+    return (runOptions ?? DockerRunOptions()).merge(
+      DockerRunOptions(
+        reuse: true,
+        stopWhenProcessExits: pid,
+        labels: {labelSharedProcess: '$pid'},
+      ),
+    );
+  }
+
+  /// A random token per isolate (statics aren't shared between isolates,
+  /// and each test file of a `dart test` run is an isolate), so isolates of
+  /// the same process don't create the same database name. See
+  /// [newSharedDatabaseName].
+  static final String _isolateToken = Random.secure()
+      .nextInt(1 << 32)
+      .toRadixString(36);
+
+  /// Counts the databases created by this isolate (see
+  /// [newSharedDatabaseName]).
+  static int _sharedDatabaseCounter = 0;
+
+  /// Returns a new database name for a [shared] container, unique among the
+  /// isolates of this process: `<prefix>_<pid>_<isolate token>_<counter>`.
+  /// Only lowercase letters, digits and `_` (a valid name for
+  /// `PostgreSQLContainer.createDatabase` and `MySQLContainer.createDatabase`).
+  String newSharedDatabaseName() {
+    var prefix = containerNamePrefix
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_]'), '_')
+        .replaceFirst(RegExp(r'^[0-9_]+'), '');
+    if (prefix.isEmpty) prefix = 'api_test';
+    if (prefix.length > 30) prefix = prefix.substring(0, 30);
+
+    return '${prefix}_${processId}_${_isolateToken}_${++_sharedDatabaseCounter}';
+  }
+
+  /// The database of this configuration in the [shared] container, created
+  /// by [start] and dropped by [stop], or `null` if not [shared] or not
+  /// started.
+  String? get sharedDatabaseName => _sharedDatabaseName;
+  String? _sharedDatabaseName;
+
+  /// Creates the database [name] in the [shared] [container].
+  Future<bool> createSharedDatabase(C container, String name) =>
+      throw UnsupportedError(
+        '`shared` not supported by $runtimeTypeNameUnsafe',
+      );
+
+  /// Drops the database [name] of the [shared] [container], closing its
+  /// connections.
+  Future<bool> dropSharedDatabase(C container, String name) =>
+      throw UnsupportedError(
+        '`shared` not supported by $runtimeTypeNameUnsafe',
+      );
+
   @override
   Future<C> createContainer(DockerCommander dockerCommander) async {
-    if (dockerChosenPort) {
+    if (shared) {
+      return _createSharedContainer(dockerCommander);
+    } else if (dockerChosenPort) {
       return _createContainerWithDockerChosenPort(dockerCommander);
     }
 
@@ -510,8 +606,83 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
     return container;
   }
 
+  /// Starts or attaches to the [shared] container, and creates this
+  /// configuration's database in it (see [shared]).
+  Future<C> _createSharedContainer(DockerCommander dockerCommander) async {
+    _log.info('Initializing shared $dbType container (process: $processId)');
+
+    // Before [dbConfig] points at the new database: the container's own
+    // database is the configured one, the same for every test file.
+    var containerConfig = createDBContainerConfig(0);
+
+    // No name: derived from the configuration, so every test file of this
+    // run competes for (and finds) the same container.
+    var container = await containerConfig.run(dockerCommander);
+
+    var containerPort = containerConfig.containerPorts?.firstOrNull;
+    var hostPort = containerPort != null
+        ? container.hostPortFor(containerPort)
+        : null;
+
+    if (hostPort == null) {
+      await container.release();
+      throw StateError(
+        "Can't resolve the host port of the shared $dbType container: $container",
+      );
+    }
+
+    var databaseName = newSharedDatabaseName();
+
+    var t0 = DateTime.now();
+    if (!await createSharedDatabase(container, databaseName)) {
+      await container.release();
+      throw StateError(
+        "Can't create database `$databaseName` in the shared $dbType container: $container",
+      );
+    }
+
+    _sharedDatabaseName = databaseName;
+    dbConfig['port'] = hostPort;
+    dbConfig['database'] = databaseName;
+
+    _log.info(
+      'Shared $dbType container ${container.isReused ? 'attached' : 'started'} '
+      '(port $hostPort), database `$databaseName` created in '
+      '${DateTime.now().difference(t0).inMilliseconds} ms: $container',
+    );
+
+    return container;
+  }
+
+  /// Stops the [container]; if [shared], drops this configuration's
+  /// database and releases the container instead, which keeps running for
+  /// the other test files of the run.
+  @override
+  FutureOr<bool> stopContainer() async {
+    var container = this.container;
+    if (container == null) return false;
+
+    if (!shared) {
+      return container.stop(timeout: stopContainerTimeout);
+    }
+
+    var databaseName = _sharedDatabaseName;
+    var dropped =
+        databaseName == null ||
+        await dropSharedDatabase(container, databaseName);
+    if (!dropped) {
+      _log.warning("Can't drop database `$databaseName` of $container");
+    }
+
+    var released = await container.release();
+    return dropped && released;
+  }
+
   /// The [DockerContainerConfig] instantiator. A [dbPort] of `0` lets
   /// Docker choose the host port (see [dockerChosenPort]).
+  ///
+  /// Implementations pass [containerRunOptions] as the options, and apply
+  /// their [shared] defaults.
   DockerContainerConfig<C> createDBContainerConfig(int dbPort);
 }
 
@@ -528,5 +699,6 @@ abstract class APITestConfigDockerDBSQL<C extends DockerContainer>
     super.cleanContainer,
     super.dockerChosenPort,
     super.runOptions,
+    super.shared,
   });
 }

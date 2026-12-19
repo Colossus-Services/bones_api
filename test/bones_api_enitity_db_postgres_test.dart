@@ -1,6 +1,8 @@
 @TestOn('vm')
 @Tags(['docker', 'postgres', 'entities', 'slow'])
 @Timeout(Duration(minutes: 40))
+import 'dart:io';
+
 import 'package:bones_api/bones_api_db_postgre.dart';
 import 'package:bones_api/bones_api_test_postgres.dart';
 import 'package:test/test.dart';
@@ -10,7 +12,15 @@ import 'bones_api_entity_field_encryption_tests_base.dart';
 
 final dbUser = 'postgres';
 final dbPass = '123456';
+
+/// The configured database. With [sharedDB], each config uses a database of
+/// its own: the adapters connect to the config's `dbName`.
 final dbName = 'postgres';
+
+/// `BONES_API_TEST_SHARED_DB=true`: the PostgreSQL test files of a run share
+/// one container, a database per config (see `APITestConfigDockerDB.shared`).
+final bool sharedDB =
+    Platform.environment['BONES_API_TEST_SHARED_DB'] == 'true';
 
 class PostgresTestConfig extends APITestConfigDockerPostgreSQL {
   @override
@@ -35,6 +45,7 @@ class PostgresTestConfig extends APITestConfigDockerPostgreSQL {
          },
          containerNamePrefix: 'bones_api_test_postgres',
          logStatement: 'all',
+         shared: sharedDB,
        );
 }
 
@@ -68,7 +79,7 @@ void _runEncryptedFieldTests() {
     runEncryptedFieldAdapterTests(
       'DBPostgreSQLAdapter',
       (p) => DBPostgreSQLAdapter(
-        dbName,
+        testConfig.dbName,
         dbUser,
         password: dbPass,
         port: dbPort,
@@ -85,40 +96,48 @@ Future<bool> _runTest(
   bool generateTables,
   bool checkTables,
   bool populateSource,
-) => runAdapterTests(
-  'PostgreSQL',
-  PostgresTestConfig(generateTables: generateTables, checkTables: checkTables),
-  (provider, dbPort, dbConfig) {
-    var populate = dbConfig?['populate'] as Map?;
-    return DBPostgreSQLAdapter(
-      dbName,
-      dbUser,
-      password: dbPass,
-      port: dbPort,
-      parentRepositoryProvider: provider,
-      generateTables: generateTables,
-      checkTables: checkTables,
-      populateSource: populate?['source'],
-      populateSourceVariables: populate?['variables'],
-    );
-  },
-  (provider, dbPort, dbConfig) =>
-      DBObjectMemoryAdapter(parentRepositoryProvider: provider),
-  '"',
-  'bigint',
-  entityByReflection: useReflection,
-  generateTables: generateTables,
-  checkTables: checkTables,
-  populateSource: populateSource,
-  adapterTests: {
-    'prepared statements: not run on a finished transaction':
-        _testPreparedStatementOnFinishedTransaction,
-    'prepared statements: stale inside a transaction':
-        _testStalePreparedStatementInTransaction,
-    'prepared statements: in a transaction, from another error zone':
-        _testPreparedStatementInTransactionFromAnotherErrorZone,
-  },
-);
+) {
+  var testConfig = PostgresTestConfig(
+    generateTables: generateTables,
+    checkTables: checkTables,
+  );
+
+  // The adapter connects to the config's database: its own with [sharedDB].
+  return runAdapterTests(
+    'PostgreSQL',
+    testConfig,
+    (provider, dbPort, dbConfig) {
+      var populate = dbConfig?['populate'] as Map?;
+      return DBPostgreSQLAdapter(
+        testConfig.dbName,
+        dbUser,
+        password: dbPass,
+        port: dbPort,
+        parentRepositoryProvider: provider,
+        generateTables: generateTables,
+        checkTables: checkTables,
+        populateSource: populate?['source'],
+        populateSourceVariables: populate?['variables'],
+      );
+    },
+    (provider, dbPort, dbConfig) =>
+        DBObjectMemoryAdapter(parentRepositoryProvider: provider),
+    '"',
+    'bigint',
+    entityByReflection: useReflection,
+    generateTables: generateTables,
+    checkTables: checkTables,
+    populateSource: populateSource,
+    adapterTests: {
+      'prepared statements: not run on a finished transaction':
+          _testPreparedStatementOnFinishedTransaction,
+      'prepared statements: stale inside a transaction':
+          _testStalePreparedStatementInTransaction,
+      'prepared statements: in a transaction, from another error zone':
+          _testPreparedStatementInTransactionFromAnotherErrorZone,
+    },
+  );
+}
 
 /// Runs [f] in a new error zone (as an API call has its own) and returns its
 /// outcome to the caller's zone: listened to inside the new zone, so its

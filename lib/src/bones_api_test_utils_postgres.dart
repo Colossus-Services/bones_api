@@ -1,3 +1,5 @@
+import 'dart:io' show pid;
+
 import 'package:async_extension/async_extension.dart';
 import 'package:docker_commander/docker_commander_vm.dart';
 
@@ -51,14 +53,24 @@ class APITestConfigDockerPostgreSQL
     super.cleanContainer,
     super.dockerChosenPort,
     super.runOptions,
+    super.shared,
   }) : super(dockerHost ?? DockerHostLocal(), 'PostgreSQL', apiConfig) {
     DBPostgreSQLAdapter.boot();
   }
+
+  /// The `max_connections` of a [shared] container without [maxConnections]:
+  /// every test file of the run opens its own connections to it.
+  static const int sharedMaxConnections = 500;
 
   @override
   Map<String, dynamic> get dbConfig =>
       apiConfigMap.getAsMap('db')?['postgres'] ?? <String, dynamic>{};
 
+  @override
+  int get processId => pid;
+
+  /// If [shared]: the container is [ephemeral], with [sharedMaxConnections]
+  /// unless [maxConnections] is set.
   @override
   PostgreSQLContainerConfig createDBContainerConfig(int dbPort) =>
       PostgreSQLContainerConfig(
@@ -68,24 +80,38 @@ class APITestConfigDockerPostgreSQL
         pgDatabase: dbName,
         hostPort: dbPort,
         postgresPort: postgresPort,
-        maxConnections: maxConnections,
+        maxConnections:
+            maxConnections ?? (shared ? sharedMaxConnections : null),
         logStatement: logStatement,
         settings: settings,
         initdbArgs: initdbArgs,
-        ephemeral: ephemeral,
+        ephemeral: ephemeral || shared,
         extraEnvironment: extraEnvironment,
-        options: runOptions,
+        options: containerRunOptions,
       );
+
+  @override
+  Future<bool> createSharedDatabase(
+    PostgreSQLContainer container,
+    String name,
+  ) => container.createDatabase(name);
+
+  @override
+  Future<bool> dropSharedDatabase(PostgreSQLContainer container, String name) =>
+      container.dropDatabase(name, force: true);
 
   @override
   Future<int> resolveFreePort(int port) => freeport.resolveFreePort(port);
 
+  /// Runs in this configuration's database ([sharedDatabaseName] if
+  /// [shared]).
   @override
-  Future<String?> runSQL(String sqlInline) => container!.runSQL(sqlInline);
+  Future<String?> runSQL(String sqlInline) =>
+      container!.runSQL(sqlInline, database: sharedDatabaseName);
 
   @override
   Future<List<String>> listTables() async {
-    var res = await container!.runSQL(r'\d');
+    var res = await runSQL(r'\d');
     if (res == null || res.isEmpty) return <String>[];
 
     var body = res.split(RegExp(r'--+\+--+\+--+\+'))[1];

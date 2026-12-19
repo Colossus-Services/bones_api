@@ -1,3 +1,35 @@
+## 1.43.0
+
+- `APITestConfigDockerPostgreSQL` and `APITestConfigDockerMySQL`: `shared`
+  (default `false`): the test files of a `dart test` run (one process) share
+  one database container, each with a database of its own, instead of each
+  starting a container.
+  - The container is identified by the run's `pid` and the configuration
+    (image, user, password, settings...): the first `start` starts it (exactly
+    one, even when files start at the same moment), the others attach to it.
+    It's removed when the `dart test` process exits, even if killed.
+  - Each `start` creates a database with a unique name (`sharedDatabaseName`:
+    prefix, `pid`, a per-isolate token and a counter) and points the config
+    at it (`database`, and the port chosen by Docker). `stop` drops it
+    (closing its connections) and releases the container without stopping
+    it.
+  - `ephemeral` is on, and the connection limit is raised
+    (`max_connections`: `sharedMaxConnections`, 500 for PostgreSQL, 1000 for
+    MySQL) unless set. `cleanContainer`, `containerNamePrefix` (except as the
+    database name prefix) and `dockerChosenPort` don't apply.
+  - `runSQL`, `createTableSQL` and `listTables` work on the config's database.
+  - `APITestConfigDockerDB`: `shared`, `processId`, `containerRunOptions`,
+    `newSharedDatabaseName`, `sharedDatabaseName`, `createSharedDatabase`,
+    `dropSharedDatabase` and `labelSharedProcess`.
+- `APITestConfigDockerMySQL.listTables`: drops the `Tables_in_<database>`
+  header of any database (was only `mydb`).
+- Tests: the PostgreSQL test files run with `shared` when
+  `BONES_API_TEST_SHARED_DB=true`; `bones_api_test_utils_shared_test.dart`
+  runs two test files in one `dart test` run and checks they share one
+  container per database type, each with its own tables, and that it's
+  removed when the run ends.
+- docker_commander: ^3.2.0
+
 ## 1.42.3
 
 **Fix (regression in 1.42.1 and 1.42.2):** `entityRepositoriesBuildOrder` returned
