@@ -25,6 +25,12 @@
   - `APITestConfigDockerPostgreSQL.logStatement` is ignored (each config
     would receive the statements of every test file); `log_statement` in
     `settings` still applies.
+  - `APITestConfigDockerPostgreSQL` requires PostgreSQL 13+
+    (`sharedMinimumVersion`): `stop` drops the config's database with
+    `DROP DATABASE ... WITH (FORCE)`. A numeric `version` below 13 (e.g.
+    `12`, `12.4`, `12-alpine`) throws an `ArgumentError` at construction;
+    `latest` and other non-numeric tags are accepted. `parseMajorVersion`
+    gives a tag's major version.
   - `APITestConfigDockerDB`: `shared`, `processId`, `containerRunOptions`,
     `newSharedDatabaseName`, `sharedDatabaseName`, `createSharedDatabase`,
     `dropSharedDatabase`, `labelSharedProcess` and `sharedOutputLimit`.
@@ -36,6 +42,10 @@
   container per database type, each with its own tables, and that it's
   removed when the run ends.
 - docker_commander: ^3.2.0
+- reflection_factory: ^2.14.1 (generated code rebuilt). It resolves the
+  types of fields inherited with a type argument (`List<T>` of
+  `extends Counted<int>` is `List<int>`, was `List<dynamic>`), so such
+  classes now take `instantiateFromMapImpl`'s direct call (test updated).
 
 ## 1.42.3
 

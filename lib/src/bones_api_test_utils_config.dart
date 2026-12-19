@@ -482,6 +482,9 @@ abstract class APITestConfigDockerDB<C extends DockerContainer>
   ///   isn't ready), and each configuration keeps at most
   ///   [sharedOutputLimit] lines of it (see [stdout] and [stderr]).
   ///   `APITestConfigDockerPostgreSQL` also ignores `logStatement`.
+  /// - `APITestConfigDockerPostgreSQL` requires PostgreSQL 13+ (a numeric
+  ///   `version` below it throws an [ArgumentError]): see its
+  ///   `sharedMinimumVersion`.
   final bool shared;
 
   /// The most lines of the [shared] container's output (STDOUT and STDERR,

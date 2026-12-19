@@ -99,6 +99,55 @@ Future<void> main() async {
       );
     });
 
+    test('postgres: shared requires PostgreSQL 13+', () {
+      expect(APITestConfigDockerPostgreSQL.parseMajorVersion('12'), equals(12));
+      expect(
+        APITestConfigDockerPostgreSQL.parseMajorVersion('12.4-bookworm'),
+        equals(12),
+      );
+      expect(
+        APITestConfigDockerPostgreSQL.parseMajorVersion('9.6-alpine'),
+        equals(9),
+      );
+      expect(APITestConfigDockerPostgreSQL.parseMajorVersion('17'), equals(17));
+      expect(APITestConfigDockerPostgreSQL.parseMajorVersion('latest'), isNull);
+      expect(APITestConfigDockerPostgreSQL.parseMajorVersion('alpine'), isNull);
+      expect(APITestConfigDockerPostgreSQL.parseMajorVersion('13beta'), isNull);
+
+      // `DROP DATABASE ... WITH (FORCE)` (at `stop`) is PostgreSQL 13+:
+      for (var version in ['12', '12.4', '12-alpine', '9.6']) {
+        expect(
+          () => APITestConfigDockerPostgreSQL(
+            _apiConfigPostgres,
+            shared: true,
+            version: version,
+          ),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.name, 'name', equals('version'))
+                .having((e) => e.invalidValue, 'invalidValue', equals(version)),
+          ),
+          reason: version,
+        );
+      }
+
+      // 13+, and non-numeric tags (as `latest`), are accepted:
+      for (var version in ['13', '16.2-alpine', 'latest', 'alpine']) {
+        var config = APITestConfigDockerPostgreSQL(
+          _apiConfigPostgres,
+          shared: true,
+          version: version,
+        );
+        expect(config.version, equals(version));
+      }
+
+      // Not shared, any version:
+      expect(
+        APITestConfigDockerPostgreSQL(_apiConfigPostgres, version: '12').shared,
+        isFalse,
+      );
+    });
+
     test('mysql: container config', () {
       var config = APITestConfigDockerMySQL(_apiConfigMySQL, shared: true);
 

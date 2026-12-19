@@ -42,8 +42,17 @@ class APITestConfigDockerPostgreSQL
   /// More environment variables for the container.
   final Map<String, String>? extraEnvironment;
 
+  /// The `postgres` image tag (default: `latest`).
+  ///
+  /// If [shared], a numeric tag (e.g. `12`, `12.4`, `12-alpine`) must be at
+  /// least [sharedMinimumVersion]; `latest` and other non-numeric tags are
+  /// accepted as they are.
   final String version;
 
+  /// Creates the configuration.
+  ///
+  /// Throws an [ArgumentError] if [shared] and [version] is a numeric tag
+  /// below [sharedMinimumVersion]: see [sharedMinimumVersion].
   APITestConfigDockerPostgreSQL(
     Map<String, dynamic> apiConfig, {
     DockerHost? dockerHost,
@@ -61,7 +70,37 @@ class APITestConfigDockerPostgreSQL
     super.runOptions,
     super.shared,
   }) : super(dockerHost ?? DockerHostLocal(), 'PostgreSQL', apiConfig) {
+    // Checked here, not at `start`: a configuration that can't be stopped
+    // fails before any container is started.
+    if (shared) {
+      var major = parseMajorVersion(version);
+      if (major != null && major < sharedMinimumVersion) {
+        throw ArgumentError.value(
+          version,
+          'version',
+          '`shared` requires PostgreSQL $sharedMinimumVersion+ '
+              '(`DROP DATABASE ... WITH (FORCE)`, used to drop each '
+              "configuration's database at `stop`)",
+        );
+      }
+    }
+
     DBPostgreSQLAdapter.boot();
+  }
+
+  /// The minimum PostgreSQL major version of a [shared] container: each
+  /// configuration's database is dropped at `stop` with
+  /// `DROP DATABASE ... WITH (FORCE)` (PostgreSQL 13+), which closes the
+  /// connections still open to it (e.g. the ones of a test that failed).
+  static const int sharedMinimumVersion = 13;
+
+  /// The major version of a `postgres` image [tag] (`12` for `12`, `12.4`,
+  /// `12-alpine` or `12.4-bookworm`), or `null` if it isn't numeric (e.g.
+  /// `latest`, `alpine`). Used by the [shared] version check of the
+  /// constructor.
+  static int? parseMajorVersion(String tag) {
+    var match = RegExp(r'^(\d+)(?:[.\-]|$)').firstMatch(tag.trim());
+    return match == null ? null : int.parse(match.group(1)!);
   }
 
   /// The `max_connections` of a [shared] container without [maxConnections]:
