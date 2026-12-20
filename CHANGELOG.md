@@ -1,3 +1,52 @@
+## 1.43.0
+
+- `APITestConfigDockerPostgreSQL` and `APITestConfigDockerMySQL`: `shared`
+  (default `false`): the test files of a `dart test` run (one process) share
+  one database container, each with a database of its own, instead of each
+  starting a container.
+  - The container is identified by the run's `pid` and the configuration
+    (image, user, password, settings...): the first `start` starts it (exactly
+    one, even when files start at the same moment), the others attach to it.
+    It's removed when the `dart test` process exits, even if killed.
+  - Each `start` creates a database with a unique name (`sharedDatabaseName`:
+    prefix, `pid`, a per-isolate token and a counter) and points the config
+    at it (`database`, and the port chosen by Docker). `stop` drops it
+    (closing its connections) and releases the container without stopping
+    it.
+  - `ephemeral` is on, and the connection limit is raised
+    (`max_connections`: `sharedMaxConnections`, 500 for PostgreSQL, 1000 for
+    MySQL) unless set. `cleanContainer`, `containerNamePrefix` (except as the
+    database name prefix) and `dockerChosenPort` don't apply.
+  - `runSQL`, `createTableSQL` and `listTables` work on the config's database.
+  - Every config follows the same container's output: it isn't logged on
+    each start (only when the container isn't ready, or its database can't
+    be created), and each config keeps at most
+    `APITestConfigDockerDB.sharedOutputLimit` (200) lines of STDOUT/STDERR.
+  - `APITestConfigDockerPostgreSQL.logStatement` is ignored (each config
+    would receive the statements of every test file); `log_statement` in
+    `settings` still applies.
+  - `APITestConfigDockerPostgreSQL` requires PostgreSQL 13+
+    (`sharedMinimumVersion`): `stop` drops the config's database with
+    `DROP DATABASE ... WITH (FORCE)`. A numeric `version` below 13 (e.g.
+    `12`, `12.4`, `12-alpine`) throws an `ArgumentError` at construction;
+    `latest` and other non-numeric tags are accepted. `parseMajorVersion`
+    gives a tag's major version.
+  - `APITestConfigDockerDB`: `shared`, `processId`, `containerRunOptions`,
+    `newSharedDatabaseName`, `sharedDatabaseName`, `createSharedDatabase`,
+    `dropSharedDatabase`, `labelSharedProcess` and `sharedOutputLimit`.
+- `APITestConfigDockerMySQL.listTables`: drops the `Tables_in_<database>`
+  header of any database (was only `mydb`).
+- Tests: the PostgreSQL test files run with `shared` when
+  `BONES_API_TEST_SHARED_DB=true`; `bones_api_test_utils_shared_test.dart`
+  runs two test files in one `dart test` run and checks they share one
+  container per database type, each with its own tables, and that it's
+  removed when the run ends.
+- docker_commander: ^3.2.0
+- reflection_factory: ^2.14.1 (generated code rebuilt). It resolves the
+  types of fields inherited with a type argument (`List<T>` of
+  `extends Counted<int>` is `List<int>`, was `List<dynamic>`), so such
+  classes now take `instantiateFromMapImpl`'s direct call (test updated).
+
 ## 1.42.3
 
 **Fix (regression in 1.42.1 and 1.42.2):** `entityRepositoriesBuildOrder` returned

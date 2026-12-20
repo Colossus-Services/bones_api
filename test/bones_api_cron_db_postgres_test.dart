@@ -22,7 +22,7 @@ void main() {
 
       var p = provider = CronDBProvider(
         (provider) => DBPostgreSQLAdapter(
-          dbName,
+          testConfig.dbName,
           dbUser,
           password: dbPass,
           port: dbPort,

@@ -14,7 +14,7 @@ void main() {
 
   var providers = ConcurrencySQLProviders(
     (provider, dbPort, dbConfig) => DBPostgreSQLAdapter(
-      dbName,
+      testConfig.dbName,
       dbUser,
       password: dbPass,
       port: dbPort,

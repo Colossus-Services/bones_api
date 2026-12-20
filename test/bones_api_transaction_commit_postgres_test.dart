@@ -19,11 +19,16 @@ const _createTableSQL =
 /// A PostgreSQL `COMMIT` that fails: a `DEFERRABLE INITIALLY DEFERRED`
 /// unique constraint is only checked at the `COMMIT` (each `INSERT` succeeds).
 void main() {
+  var testConfig = PostgresTestConfig(
+    generateTables: false,
+    checkTables: false,
+  );
+
   runTransactionCommitErrorTests(
     dbName: 'PostgreSQL',
-    testConfig: PostgresTestConfig(generateTables: false, checkTables: false),
+    testConfig: testConfig,
     createAdapter: (provider, dbPort) => DBPostgreSQLAdapter(
-      dbName,
+      testConfig.dbName,
       dbUser,
       password: dbPass,
       port: dbPort,

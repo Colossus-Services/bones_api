@@ -132,9 +132,10 @@ abstract class Counted<T> {
   Counted(this.values, {this.value});
 }
 
-/// Fields inherited with a type argument: the field types (`List<dynamic>`)
-/// aren't the parameters' (`List<int>`), so values are resolved by
-/// `createInstanceFromMap`.
+/// Fields inherited with a type argument: since `reflection_factory` 2.14.1
+/// the field types are resolved with it (`List<int>`, not `List<dynamic>`),
+/// so they're the parameters' types and the values are resolved up front
+/// (the direct call).
 @EnableReflection()
 class Counter extends Counted<int> {
   int? id;
@@ -448,14 +449,12 @@ void main() {
         Label$reflection(),
         Invoice$reflection(),
         Profile$reflection(),
+        Counter$reflection(),
       ]) {
         expect(_parametersHaveFieldsTypes(r), isTrue, reason: r.className);
       }
 
-      for (var r in <ClassReflection>[
-        Note$reflection(),
-        Counter$reflection(),
-      ]) {
+      for (var r in <ClassReflection>[Note$reflection()]) {
         expect(_parametersHaveFieldsTypes(r), isFalse, reason: r.className);
       }
     });

@@ -1,6 +1,6 @@
 //
 // GENERATED CODE - DO NOT MODIFY BY HAND!
-// BUILDER: reflection_factory/2.13.0
+// BUILDER: reflection_factory/2.14.1
 // BUILD COMMAND: dart run build_runner build
 //
 
@@ -24,7 +24,7 @@ typedef __PR = ParameterReflection;
 T __argOr$<T>(Object? a, T d) => ConstructorReflection.argOrDefault<T>(a, d);
 
 mixin __ReflectionMixin {
-  static final Version _version = Version.parse('2.13.0');
+  static final Version _version = Version.parse('2.14.1');
 
   Version get reflectionFactoryVersion => _version;
 
@@ -353,7 +353,7 @@ class Counter$reflection extends ClassReflection<Counter>
         return FieldReflection<Counter, int?>(
           this,
           Counted,
-          __TR.tDynamic,
+          __TR.tInt,
           'value',
           true,
           (o) =>
@@ -367,7 +367,7 @@ class Counter$reflection extends ClassReflection<Counter>
         return FieldReflection<Counter, List<int>>(
           this,
           Counted,
-          __TR.tListDynamic,
+          __TR.tListInt,
           'values',
           false,
           (o) =>
