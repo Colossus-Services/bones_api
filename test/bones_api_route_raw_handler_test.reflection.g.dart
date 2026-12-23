@@ -1,6 +1,6 @@
 //
 // GENERATED CODE - DO NOT MODIFY BY HAND!
-// BUILDER: reflection_factory/2.14.1
+// BUILDER: reflection_factory/2.16.0
 // BUILD COMMAND: dart run build_runner build
 //
 
@@ -22,11 +22,16 @@ typedef __TI<T> = TypeInfo<T>;
 typedef __PR = ParameterReflection;
 
 mixin __ReflectionMixin {
-  static final Version _version = Version.parse('2.14.1');
+  static final Version _version = Version.parse('2.16.0');
 
   Version get reflectionFactoryVersion => _version;
 
   List<Reflection> siblingsReflection() => _siblingsReflection();
+}
+
+abstract class __ClassReflectionBase<O> extends ClassReflection<O>
+    with __ReflectionMixin {
+  __ClassReflectionBase(super.classType, super.className, [super.object]);
 }
 
 Symbol? _getSymbol(String? key) {
@@ -67,8 +72,8 @@ RawHandlerModule RawHandlerModule$fromJson(Map<String, Object?> map) =>
 RawHandlerModule RawHandlerModule$fromJsonEncoded(String jsonEncoded) =>
     RawHandlerModule$reflection.staticInstance.fromJsonEncoded(jsonEncoded);
 
-class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
-    with __ReflectionMixin {
+class RawHandlerModule$reflection
+    extends __ClassReflectionBase<RawHandlerModule> {
   static final Expando<RawHandlerModule$reflection> _objectReflections =
       Expando();
 
@@ -136,20 +141,8 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<RawHandlerModule>>
-  _constructors = {};
-
   @override
-  ConstructorReflection<RawHandlerModule>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<RawHandlerModule>? _constructorImpl(
+  ConstructorReflection<RawHandlerModule>? constructorImpl(
     String constructorName,
   ) {
     var lc = constructorName.trim().toLowerCase();
@@ -210,55 +203,8 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<RawHandlerModule, dynamic>>
-  _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<RawHandlerModule, dynamic>> _fieldsObject =
-      {};
-
   @override
-  FieldReflection<RawHandlerModule, T>? field<T>(
-    String fieldName, [
-    RawHandlerModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<RawHandlerModule, T>? _fieldNoObjectImpl<T>(
-    String fieldName,
-  ) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<RawHandlerModule, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<RawHandlerModule, T>;
-  }
-
-  FieldReflection<RawHandlerModule, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<RawHandlerModule, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<RawHandlerModule, dynamic>? _fieldImpl(
+  FieldReflection<RawHandlerModule, dynamic>? fieldImpl(
     String fieldName,
     RawHandlerModule? obj,
   ) {
@@ -268,72 +214,67 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
 
     switch (lc) {
       case 'apiroot':
-        return FieldReflection<RawHandlerModule, APIRoot>(
+        return FieldReflection<RawHandlerModule, APIRoot>.direct(
           this,
           APIModule,
           const __TR<APIRoot>(APIRoot),
           'apiRoot',
           false,
-          (o) =>
-              () => o!.apiRoot,
+          (o) => o.apiRoot,
           null,
           obj,
           true,
         );
       case 'name':
-        return FieldReflection<RawHandlerModule, String>(
+        return FieldReflection<RawHandlerModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
+          (o) => o.name,
           null,
           obj,
           true,
         );
       case 'version':
-        return FieldReflection<RawHandlerModule, String?>(
+        return FieldReflection<RawHandlerModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'version',
           true,
-          (o) =>
-              () => o!.version,
+          (o) => o.version,
           null,
           obj,
           true,
         );
       case 'apiconfig':
-        return FieldReflection<RawHandlerModule, APIConfig>(
+        return FieldReflection<RawHandlerModule, APIConfig>.direct(
           this,
           APIModule,
           const __TR<APIConfig>(APIConfig),
           'apiConfig',
           false,
-          (o) =>
-              () => o!.apiConfig,
+          (o) => o.apiConfig,
           null,
           obj,
           false,
         );
       case 'defaultroutename':
-        return FieldReflection<RawHandlerModule, String?>(
+        return FieldReflection<RawHandlerModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'defaultRouteName',
           true,
-          (o) =>
-              () => o!.defaultRouteName,
+          (o) => o.defaultRouteName,
           null,
           obj,
           false,
         );
       case 'cronjobs':
-        return FieldReflection<RawHandlerModule, List<APICronJob>>(
+        return FieldReflection<RawHandlerModule, List<APICronJob>>.direct(
           this,
           APIModule,
           const __TR<List<APICronJob>>(List, <__TR>[
@@ -341,27 +282,28 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
           ]),
           'cronJobs',
           false,
-          (o) =>
-              () => o!.cronJobs,
+          (o) => o.cronJobs,
           null,
           obj,
           false,
         );
       case 'allroutesnames':
-        return FieldReflection<RawHandlerModule, Set<String>>(
+        return FieldReflection<RawHandlerModule, Set<String>>.direct(
           this,
           APIModule,
           __TR.tSetString,
           'allRoutesNames',
           false,
-          (o) =>
-              () => o!.allRoutesNames,
+          (o) => o.allRoutesNames,
           null,
           obj,
           false,
         );
       case 'routes':
-        return FieldReflection<RawHandlerModule, APIRouteBuilder<APIModule>>(
+        return FieldReflection<
+          RawHandlerModule,
+          APIRouteBuilder<APIModule>
+        >.direct(
           this,
           APIModule,
           const __TR<APIRouteBuilder<APIModule>>(APIRouteBuilder, <__TR>[
@@ -369,106 +311,98 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
           ]),
           'routes',
           false,
-          (o) =>
-              () => o!.routes,
+          (o) => o.routes,
           null,
           obj,
           false,
         );
       case 'authenticationroute':
-        return FieldReflection<RawHandlerModule, String>(
+        return FieldReflection<RawHandlerModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'authenticationRoute',
           false,
-          (o) =>
-              () => o!.authenticationRoute,
+          (o) => o.authenticationRoute,
           null,
           obj,
           false,
         );
       case 'security':
-        return FieldReflection<RawHandlerModule, APISecurity?>(
+        return FieldReflection<RawHandlerModule, APISecurity?>.direct(
           this,
           APIModule,
           const __TR<APISecurity>(APISecurity),
           'security',
           true,
-          (o) =>
-              () => o!.security,
+          (o) => o.security,
           null,
           obj,
           false,
         );
       case 'hashcode':
-        return FieldReflection<RawHandlerModule, int>(
+        return FieldReflection<RawHandlerModule, int>.direct(
           this,
           APIModule,
           __TR.tInt,
           'hashCode',
           false,
-          (o) =>
-              () => o!.hashCode,
+          (o) => o.hashCode,
           null,
           obj,
           false,
           const [override],
         );
       case 'initializationstatus':
-        return FieldReflection<RawHandlerModule, InitializationStatus>(
+        return FieldReflection<RawHandlerModule, InitializationStatus>.direct(
           this,
           Initializable,
           const __TR<InitializationStatus>(InitializationStatus),
           'initializationStatus',
           false,
-          (o) =>
-              () => o!.initializationStatus,
+          (o) => o.initializationStatus,
           null,
           obj,
           false,
         );
       case 'isinitialized':
-        return FieldReflection<RawHandlerModule, bool>(
+        return FieldReflection<RawHandlerModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitialized',
           false,
-          (o) =>
-              () => o!.isInitialized,
+          (o) => o.isInitialized,
           null,
           obj,
           false,
         );
       case 'isinitializing':
-        return FieldReflection<RawHandlerModule, bool>(
+        return FieldReflection<RawHandlerModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitializing',
           false,
-          (o) =>
-              () => o!.isInitializing,
+          (o) => o.isInitializing,
           null,
           obj,
           false,
         );
       case 'isasyncinitialization':
-        return FieldReflection<RawHandlerModule, bool>(
+        return FieldReflection<RawHandlerModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isAsyncInitialization',
           false,
-          (o) =>
-              () => o!.isAsyncInitialization,
+          (o) => o.isAsyncInitialization,
           null,
           obj,
           false,
         );
       case 'cyclicdependencies':
-        return FieldReflection<RawHandlerModule, List<Initializable>>(
+        return FieldReflection<RawHandlerModule, List<Initializable>>.direct(
           this,
           Initializable,
           const __TR<List<Initializable>>(List, <__TR>[
@@ -476,8 +410,7 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
           ]),
           'cyclicDependencies',
           false,
-          (o) =>
-              () => o!.cyclicDependencies,
+          (o) => o.cyclicDependencies,
           null,
           obj,
           false,
@@ -554,57 +487,8 @@ class RawHandlerModule$reflection extends ClassReflection<RawHandlerModule>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  static final Map<String, MethodReflection<RawHandlerModule, dynamic>>
-  _methodsNoObject = {};
-
-  final Map<String, MethodReflection<RawHandlerModule, dynamic>>
-  _methodsObject = {};
-
   @override
-  MethodReflection<RawHandlerModule, R>? method<R>(
-    String methodName, [
-    RawHandlerModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _methodObjectImpl<R>(methodName);
-      } else {
-        return _methodNoObjectImpl<R>(methodName);
-      }
-    } else if (identical(obj, object)) {
-      return _methodObjectImpl<R>(methodName);
-    }
-    return _methodNoObjectImpl<R>(methodName)?.withObject(obj);
-  }
-
-  MethodReflection<RawHandlerModule, R>? _methodNoObjectImpl<R>(
-    String methodName,
-  ) {
-    final m = _methodsNoObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<RawHandlerModule, R>;
-    }
-    final m2 = _methodImpl(methodName, null);
-    if (m2 == null) return null;
-    _methodsNoObject[methodName] = m2;
-    return m2 as MethodReflection<RawHandlerModule, R>;
-  }
-
-  MethodReflection<RawHandlerModule, R>? _methodObjectImpl<R>(
-    String methodName,
-  ) {
-    final m = _methodsObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<RawHandlerModule, R>;
-    }
-    var m2 = _methodNoObjectImpl<R>(methodName);
-    if (m2 == null) return null;
-    m2 = m2.withObject(object!);
-    _methodsObject[methodName] = m2;
-    return m2;
-  }
-
-  MethodReflection<RawHandlerModule, dynamic>? _methodImpl(
+  MethodReflection<RawHandlerModule, dynamic>? methodImpl(
     String methodName,
     RawHandlerModule? obj,
   ) {

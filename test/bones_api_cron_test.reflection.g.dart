@@ -1,6 +1,6 @@
 //
 // GENERATED CODE - DO NOT MODIFY BY HAND!
-// BUILDER: reflection_factory/2.14.1
+// BUILDER: reflection_factory/2.16.0
 // BUILD COMMAND: dart run build_runner build
 //
 
@@ -22,11 +22,16 @@ typedef __TI<T> = TypeInfo<T>;
 typedef __PR = ParameterReflection;
 
 mixin __ReflectionMixin {
-  static final Version _version = Version.parse('2.14.1');
+  static final Version _version = Version.parse('2.16.0');
 
   Version get reflectionFactoryVersion => _version;
 
   List<Reflection> siblingsReflection() => _siblingsReflection();
+}
+
+abstract class __ClassReflectionBase<O> extends ClassReflection<O>
+    with __ReflectionMixin {
+  __ClassReflectionBase(super.classType, super.className, [super.object]);
 }
 
 Symbol? _getSymbol(String? key) {
@@ -64,8 +69,7 @@ CronReflectedModule CronReflectedModule$fromJsonEncoded(String jsonEncoded) =>
     CronReflectedModule$reflection.staticInstance.fromJsonEncoded(jsonEncoded);
 
 class CronDuplicatedModule$reflection
-    extends ClassReflection<CronDuplicatedModule>
-    with __ReflectionMixin {
+    extends __ClassReflectionBase<CronDuplicatedModule> {
   static final Expando<CronDuplicatedModule$reflection> _objectReflections =
       Expando();
 
@@ -135,22 +139,8 @@ class CronDuplicatedModule$reflection
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<CronDuplicatedModule>>
-  _constructors = {};
-
   @override
-  ConstructorReflection<CronDuplicatedModule>? constructor(
-    String constructorName,
-  ) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<CronDuplicatedModule>? _constructorImpl(
+  ConstructorReflection<CronDuplicatedModule>? constructorImpl(
     String constructorName,
   ) {
     var lc = constructorName.trim().toLowerCase();
@@ -211,57 +201,8 @@ class CronDuplicatedModule$reflection
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<CronDuplicatedModule, dynamic>>
-  _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<CronDuplicatedModule, dynamic>>
-  _fieldsObject = {};
-
   @override
-  FieldReflection<CronDuplicatedModule, T>? field<T>(
-    String fieldName, [
-    CronDuplicatedModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<CronDuplicatedModule, T>? _fieldNoObjectImpl<T>(
-    String fieldName,
-  ) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<CronDuplicatedModule, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<CronDuplicatedModule, T>;
-  }
-
-  FieldReflection<CronDuplicatedModule, T>? _fieldObjectImpl<T>(
-    String fieldName,
-  ) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<CronDuplicatedModule, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<CronDuplicatedModule, dynamic>? _fieldImpl(
+  FieldReflection<CronDuplicatedModule, dynamic>? fieldImpl(
     String fieldName,
     CronDuplicatedModule? obj,
   ) {
@@ -271,72 +212,67 @@ class CronDuplicatedModule$reflection
 
     switch (lc) {
       case 'apiroot':
-        return FieldReflection<CronDuplicatedModule, APIRoot>(
+        return FieldReflection<CronDuplicatedModule, APIRoot>.direct(
           this,
           APIModule,
           const __TR<APIRoot>(APIRoot),
           'apiRoot',
           false,
-          (o) =>
-              () => o!.apiRoot,
+          (o) => o.apiRoot,
           null,
           obj,
           true,
         );
       case 'name':
-        return FieldReflection<CronDuplicatedModule, String>(
+        return FieldReflection<CronDuplicatedModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
+          (o) => o.name,
           null,
           obj,
           true,
         );
       case 'version':
-        return FieldReflection<CronDuplicatedModule, String?>(
+        return FieldReflection<CronDuplicatedModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'version',
           true,
-          (o) =>
-              () => o!.version,
+          (o) => o.version,
           null,
           obj,
           true,
         );
       case 'apiconfig':
-        return FieldReflection<CronDuplicatedModule, APIConfig>(
+        return FieldReflection<CronDuplicatedModule, APIConfig>.direct(
           this,
           APIModule,
           const __TR<APIConfig>(APIConfig),
           'apiConfig',
           false,
-          (o) =>
-              () => o!.apiConfig,
+          (o) => o.apiConfig,
           null,
           obj,
           false,
         );
       case 'defaultroutename':
-        return FieldReflection<CronDuplicatedModule, String?>(
+        return FieldReflection<CronDuplicatedModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'defaultRouteName',
           true,
-          (o) =>
-              () => o!.defaultRouteName,
+          (o) => o.defaultRouteName,
           null,
           obj,
           false,
         );
       case 'cronjobs':
-        return FieldReflection<CronDuplicatedModule, List<APICronJob>>(
+        return FieldReflection<CronDuplicatedModule, List<APICronJob>>.direct(
           this,
           APIModule,
           const __TR<List<APICronJob>>(List, <__TR>[
@@ -344,21 +280,19 @@ class CronDuplicatedModule$reflection
           ]),
           'cronJobs',
           false,
-          (o) =>
-              () => o!.cronJobs,
+          (o) => o.cronJobs,
           null,
           obj,
           false,
         );
       case 'allroutesnames':
-        return FieldReflection<CronDuplicatedModule, Set<String>>(
+        return FieldReflection<CronDuplicatedModule, Set<String>>.direct(
           this,
           APIModule,
           __TR.tSetString,
           'allRoutesNames',
           false,
-          (o) =>
-              () => o!.allRoutesNames,
+          (o) => o.allRoutesNames,
           null,
           obj,
           false,
@@ -367,7 +301,7 @@ class CronDuplicatedModule$reflection
         return FieldReflection<
           CronDuplicatedModule,
           APIRouteBuilder<APIModule>
-        >(
+        >.direct(
           this,
           APIModule,
           const __TR<APIRouteBuilder<APIModule>>(APIRouteBuilder, <__TR>[
@@ -375,106 +309,104 @@ class CronDuplicatedModule$reflection
           ]),
           'routes',
           false,
-          (o) =>
-              () => o!.routes,
+          (o) => o.routes,
           null,
           obj,
           false,
         );
       case 'authenticationroute':
-        return FieldReflection<CronDuplicatedModule, String>(
+        return FieldReflection<CronDuplicatedModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'authenticationRoute',
           false,
-          (o) =>
-              () => o!.authenticationRoute,
+          (o) => o.authenticationRoute,
           null,
           obj,
           false,
         );
       case 'security':
-        return FieldReflection<CronDuplicatedModule, APISecurity?>(
+        return FieldReflection<CronDuplicatedModule, APISecurity?>.direct(
           this,
           APIModule,
           const __TR<APISecurity>(APISecurity),
           'security',
           true,
-          (o) =>
-              () => o!.security,
+          (o) => o.security,
           null,
           obj,
           false,
         );
       case 'hashcode':
-        return FieldReflection<CronDuplicatedModule, int>(
+        return FieldReflection<CronDuplicatedModule, int>.direct(
           this,
           APIModule,
           __TR.tInt,
           'hashCode',
           false,
-          (o) =>
-              () => o!.hashCode,
+          (o) => o.hashCode,
           null,
           obj,
           false,
           const [override],
         );
       case 'initializationstatus':
-        return FieldReflection<CronDuplicatedModule, InitializationStatus>(
+        return FieldReflection<
+          CronDuplicatedModule,
+          InitializationStatus
+        >.direct(
           this,
           Initializable,
           const __TR<InitializationStatus>(InitializationStatus),
           'initializationStatus',
           false,
-          (o) =>
-              () => o!.initializationStatus,
+          (o) => o.initializationStatus,
           null,
           obj,
           false,
         );
       case 'isinitialized':
-        return FieldReflection<CronDuplicatedModule, bool>(
+        return FieldReflection<CronDuplicatedModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitialized',
           false,
-          (o) =>
-              () => o!.isInitialized,
+          (o) => o.isInitialized,
           null,
           obj,
           false,
         );
       case 'isinitializing':
-        return FieldReflection<CronDuplicatedModule, bool>(
+        return FieldReflection<CronDuplicatedModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitializing',
           false,
-          (o) =>
-              () => o!.isInitializing,
+          (o) => o.isInitializing,
           null,
           obj,
           false,
         );
       case 'isasyncinitialization':
-        return FieldReflection<CronDuplicatedModule, bool>(
+        return FieldReflection<CronDuplicatedModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isAsyncInitialization',
           false,
-          (o) =>
-              () => o!.isAsyncInitialization,
+          (o) => o.isAsyncInitialization,
           null,
           obj,
           false,
         );
       case 'cyclicdependencies':
-        return FieldReflection<CronDuplicatedModule, List<Initializable>>(
+        return FieldReflection<
+          CronDuplicatedModule,
+          List<Initializable>
+        >.direct(
           this,
           Initializable,
           const __TR<List<Initializable>>(List, <__TR>[
@@ -482,8 +414,7 @@ class CronDuplicatedModule$reflection
           ]),
           'cyclicDependencies',
           false,
-          (o) =>
-              () => o!.cyclicDependencies,
+          (o) => o.cyclicDependencies,
           null,
           obj,
           false,
@@ -555,57 +486,8 @@ class CronDuplicatedModule$reflection
   @override
   List<String> get methodsNames => _methodsNames;
 
-  static final Map<String, MethodReflection<CronDuplicatedModule, dynamic>>
-  _methodsNoObject = {};
-
-  final Map<String, MethodReflection<CronDuplicatedModule, dynamic>>
-  _methodsObject = {};
-
   @override
-  MethodReflection<CronDuplicatedModule, R>? method<R>(
-    String methodName, [
-    CronDuplicatedModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _methodObjectImpl<R>(methodName);
-      } else {
-        return _methodNoObjectImpl<R>(methodName);
-      }
-    } else if (identical(obj, object)) {
-      return _methodObjectImpl<R>(methodName);
-    }
-    return _methodNoObjectImpl<R>(methodName)?.withObject(obj);
-  }
-
-  MethodReflection<CronDuplicatedModule, R>? _methodNoObjectImpl<R>(
-    String methodName,
-  ) {
-    final m = _methodsNoObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<CronDuplicatedModule, R>;
-    }
-    final m2 = _methodImpl(methodName, null);
-    if (m2 == null) return null;
-    _methodsNoObject[methodName] = m2;
-    return m2 as MethodReflection<CronDuplicatedModule, R>;
-  }
-
-  MethodReflection<CronDuplicatedModule, R>? _methodObjectImpl<R>(
-    String methodName,
-  ) {
-    final m = _methodsObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<CronDuplicatedModule, R>;
-    }
-    var m2 = _methodNoObjectImpl<R>(methodName);
-    if (m2 == null) return null;
-    m2 = m2.withObject(object!);
-    _methodsObject[methodName] = m2;
-    return m2;
-  }
-
-  MethodReflection<CronDuplicatedModule, dynamic>? _methodImpl(
+  MethodReflection<CronDuplicatedModule, dynamic>? methodImpl(
     String methodName,
     CronDuplicatedModule? obj,
   ) {
@@ -1074,8 +956,7 @@ class CronDuplicatedModule$reflection
 }
 
 class CronReflectedModule$reflection
-    extends ClassReflection<CronReflectedModule>
-    with __ReflectionMixin {
+    extends __ClassReflectionBase<CronReflectedModule> {
   static final Expando<CronReflectedModule$reflection> _objectReflections =
       Expando();
 
@@ -1145,22 +1026,8 @@ class CronReflectedModule$reflection
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<CronReflectedModule>>
-  _constructors = {};
-
   @override
-  ConstructorReflection<CronReflectedModule>? constructor(
-    String constructorName,
-  ) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<CronReflectedModule>? _constructorImpl(
+  ConstructorReflection<CronReflectedModule>? constructorImpl(
     String constructorName,
   ) {
     var lc = constructorName.trim().toLowerCase();
@@ -1221,57 +1088,8 @@ class CronReflectedModule$reflection
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<CronReflectedModule, dynamic>>
-  _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<CronReflectedModule, dynamic>>
-  _fieldsObject = {};
-
   @override
-  FieldReflection<CronReflectedModule, T>? field<T>(
-    String fieldName, [
-    CronReflectedModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<CronReflectedModule, T>? _fieldNoObjectImpl<T>(
-    String fieldName,
-  ) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<CronReflectedModule, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<CronReflectedModule, T>;
-  }
-
-  FieldReflection<CronReflectedModule, T>? _fieldObjectImpl<T>(
-    String fieldName,
-  ) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<CronReflectedModule, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<CronReflectedModule, dynamic>? _fieldImpl(
+  FieldReflection<CronReflectedModule, dynamic>? fieldImpl(
     String fieldName,
     CronReflectedModule? obj,
   ) {
@@ -1281,72 +1099,67 @@ class CronReflectedModule$reflection
 
     switch (lc) {
       case 'apiroot':
-        return FieldReflection<CronReflectedModule, APIRoot>(
+        return FieldReflection<CronReflectedModule, APIRoot>.direct(
           this,
           APIModule,
           const __TR<APIRoot>(APIRoot),
           'apiRoot',
           false,
-          (o) =>
-              () => o!.apiRoot,
+          (o) => o.apiRoot,
           null,
           obj,
           true,
         );
       case 'name':
-        return FieldReflection<CronReflectedModule, String>(
+        return FieldReflection<CronReflectedModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
+          (o) => o.name,
           null,
           obj,
           true,
         );
       case 'version':
-        return FieldReflection<CronReflectedModule, String?>(
+        return FieldReflection<CronReflectedModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'version',
           true,
-          (o) =>
-              () => o!.version,
+          (o) => o.version,
           null,
           obj,
           true,
         );
       case 'apiconfig':
-        return FieldReflection<CronReflectedModule, APIConfig>(
+        return FieldReflection<CronReflectedModule, APIConfig>.direct(
           this,
           APIModule,
           const __TR<APIConfig>(APIConfig),
           'apiConfig',
           false,
-          (o) =>
-              () => o!.apiConfig,
+          (o) => o.apiConfig,
           null,
           obj,
           false,
         );
       case 'defaultroutename':
-        return FieldReflection<CronReflectedModule, String?>(
+        return FieldReflection<CronReflectedModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'defaultRouteName',
           true,
-          (o) =>
-              () => o!.defaultRouteName,
+          (o) => o.defaultRouteName,
           null,
           obj,
           false,
         );
       case 'cronjobs':
-        return FieldReflection<CronReflectedModule, List<APICronJob>>(
+        return FieldReflection<CronReflectedModule, List<APICronJob>>.direct(
           this,
           APIModule,
           const __TR<List<APICronJob>>(List, <__TR>[
@@ -1354,27 +1167,28 @@ class CronReflectedModule$reflection
           ]),
           'cronJobs',
           false,
-          (o) =>
-              () => o!.cronJobs,
+          (o) => o.cronJobs,
           null,
           obj,
           false,
         );
       case 'allroutesnames':
-        return FieldReflection<CronReflectedModule, Set<String>>(
+        return FieldReflection<CronReflectedModule, Set<String>>.direct(
           this,
           APIModule,
           __TR.tSetString,
           'allRoutesNames',
           false,
-          (o) =>
-              () => o!.allRoutesNames,
+          (o) => o.allRoutesNames,
           null,
           obj,
           false,
         );
       case 'routes':
-        return FieldReflection<CronReflectedModule, APIRouteBuilder<APIModule>>(
+        return FieldReflection<
+          CronReflectedModule,
+          APIRouteBuilder<APIModule>
+        >.direct(
           this,
           APIModule,
           const __TR<APIRouteBuilder<APIModule>>(APIRouteBuilder, <__TR>[
@@ -1382,106 +1196,101 @@ class CronReflectedModule$reflection
           ]),
           'routes',
           false,
-          (o) =>
-              () => o!.routes,
+          (o) => o.routes,
           null,
           obj,
           false,
         );
       case 'authenticationroute':
-        return FieldReflection<CronReflectedModule, String>(
+        return FieldReflection<CronReflectedModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'authenticationRoute',
           false,
-          (o) =>
-              () => o!.authenticationRoute,
+          (o) => o.authenticationRoute,
           null,
           obj,
           false,
         );
       case 'security':
-        return FieldReflection<CronReflectedModule, APISecurity?>(
+        return FieldReflection<CronReflectedModule, APISecurity?>.direct(
           this,
           APIModule,
           const __TR<APISecurity>(APISecurity),
           'security',
           true,
-          (o) =>
-              () => o!.security,
+          (o) => o.security,
           null,
           obj,
           false,
         );
       case 'hashcode':
-        return FieldReflection<CronReflectedModule, int>(
+        return FieldReflection<CronReflectedModule, int>.direct(
           this,
           APIModule,
           __TR.tInt,
           'hashCode',
           false,
-          (o) =>
-              () => o!.hashCode,
+          (o) => o.hashCode,
           null,
           obj,
           false,
           const [override],
         );
       case 'initializationstatus':
-        return FieldReflection<CronReflectedModule, InitializationStatus>(
+        return FieldReflection<
+          CronReflectedModule,
+          InitializationStatus
+        >.direct(
           this,
           Initializable,
           const __TR<InitializationStatus>(InitializationStatus),
           'initializationStatus',
           false,
-          (o) =>
-              () => o!.initializationStatus,
+          (o) => o.initializationStatus,
           null,
           obj,
           false,
         );
       case 'isinitialized':
-        return FieldReflection<CronReflectedModule, bool>(
+        return FieldReflection<CronReflectedModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitialized',
           false,
-          (o) =>
-              () => o!.isInitialized,
+          (o) => o.isInitialized,
           null,
           obj,
           false,
         );
       case 'isinitializing':
-        return FieldReflection<CronReflectedModule, bool>(
+        return FieldReflection<CronReflectedModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitializing',
           false,
-          (o) =>
-              () => o!.isInitializing,
+          (o) => o.isInitializing,
           null,
           obj,
           false,
         );
       case 'isasyncinitialization':
-        return FieldReflection<CronReflectedModule, bool>(
+        return FieldReflection<CronReflectedModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isAsyncInitialization',
           false,
-          (o) =>
-              () => o!.isAsyncInitialization,
+          (o) => o.isAsyncInitialization,
           null,
           obj,
           false,
         );
       case 'cyclicdependencies':
-        return FieldReflection<CronReflectedModule, List<Initializable>>(
+        return FieldReflection<CronReflectedModule, List<Initializable>>.direct(
           this,
           Initializable,
           const __TR<List<Initializable>>(List, <__TR>[
@@ -1489,8 +1298,7 @@ class CronReflectedModule$reflection
           ]),
           'cyclicDependencies',
           false,
-          (o) =>
-              () => o!.cyclicDependencies,
+          (o) => o.cyclicDependencies,
           null,
           obj,
           false,
@@ -1565,57 +1373,8 @@ class CronReflectedModule$reflection
   @override
   List<String> get methodsNames => _methodsNames;
 
-  static final Map<String, MethodReflection<CronReflectedModule, dynamic>>
-  _methodsNoObject = {};
-
-  final Map<String, MethodReflection<CronReflectedModule, dynamic>>
-  _methodsObject = {};
-
   @override
-  MethodReflection<CronReflectedModule, R>? method<R>(
-    String methodName, [
-    CronReflectedModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _methodObjectImpl<R>(methodName);
-      } else {
-        return _methodNoObjectImpl<R>(methodName);
-      }
-    } else if (identical(obj, object)) {
-      return _methodObjectImpl<R>(methodName);
-    }
-    return _methodNoObjectImpl<R>(methodName)?.withObject(obj);
-  }
-
-  MethodReflection<CronReflectedModule, R>? _methodNoObjectImpl<R>(
-    String methodName,
-  ) {
-    final m = _methodsNoObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<CronReflectedModule, R>;
-    }
-    final m2 = _methodImpl(methodName, null);
-    if (m2 == null) return null;
-    _methodsNoObject[methodName] = m2;
-    return m2 as MethodReflection<CronReflectedModule, R>;
-  }
-
-  MethodReflection<CronReflectedModule, R>? _methodObjectImpl<R>(
-    String methodName,
-  ) {
-    final m = _methodsObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<CronReflectedModule, R>;
-    }
-    var m2 = _methodNoObjectImpl<R>(methodName);
-    if (m2 == null) return null;
-    m2 = m2.withObject(object!);
-    _methodsObject[methodName] = m2;
-    return m2;
-  }
-
-  MethodReflection<CronReflectedModule, dynamic>? _methodImpl(
+  MethodReflection<CronReflectedModule, dynamic>? methodImpl(
     String methodName,
     CronReflectedModule? obj,
   ) {

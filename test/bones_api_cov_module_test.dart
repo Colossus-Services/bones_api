@@ -526,7 +526,7 @@ void main() {
 
     test('requestHandler', () async {
       var caller = APIModuleProxyHttpCaller(httpClient, moduleRoute: 'mod');
-      caller.requestHandler = (proxy, methodName, parameters) =>
+      caller.requestHandler = (proxy, methodName, parameters, {methodInfo}) =>
           methodName == 'intercepted' ? 'intercepted: $parameters' : null;
 
       expect(

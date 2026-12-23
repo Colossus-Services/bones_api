@@ -906,6 +906,8 @@ class DBMySQLAdapter extends DBSQLAdapter<DBMySqlConnectionWrapper>
   /// result's columns: every column is present (a `NULL` one as `null`), so
   /// the entity never gets a field's default instead of `null` (`mysql1` <
   /// 0.21 left a `NULL` column out of a row's `fields` with parameters).
+  ///
+  /// A `DECIMAL` has only its significant digits ([trimDecimalZeros]).
   List<Map<String, dynamic>> _resultsToEntitiesMaps(Result? results) {
     if (results == null) return <Map<String, dynamic>>[];
 
@@ -915,15 +917,48 @@ class DBMySQLAdapter extends DBSQLAdapter<DBMySqlConnectionWrapper>
       (i) => columns[i].name ?? '[$i]',
       growable: false,
     );
+    final decimals = List<bool>.generate(
+      columns.length,
+      (i) => columns[i].type == _decimalColumnType,
+      growable: false,
+    );
 
     return results.map((row) {
       final values = row.values ?? const <Object?>[];
       final map = <String, dynamic>{};
       for (var i = 0; i < names.length; ++i) {
-        map[names[i]] = i < values.length ? values[i] : null;
+        Object? value = i < values.length ? values[i] : null;
+        if (decimals[i] && value is String) {
+          value = trimDecimalZeros(value);
+        }
+        map[names[i]] = value;
       }
       return map;
     }).toList();
+  }
+
+  /// The type of a `DECIMAL` column in a MySQL result (`NEWDECIMAL` in its
+  /// protocol; `mysql1` doesn't export the constant). Used by
+  /// [_resultsToEntitiesMaps].
+  static const int _decimalColumnType = 0xf6;
+
+  /// [decimal], a `DECIMAL` as MySQL sends it, without the zeros that only
+  /// fill the column's scale: `123.450000000000` (a `DECIMAL(27,12)`) is
+  /// `123.45`, and `10.00` is `10`. Exact: it's never read as a `double`.
+  ///
+  /// Otherwise a [Decimal] field would show them, also in the JSON of a
+  /// response, and an `int` field couldn't be parsed.
+  @visibleForTesting
+  static String trimDecimalZeros(String decimal) {
+    if (!decimal.contains('.')) return decimal;
+
+    var end = decimal.length;
+    while (decimal[end - 1] == '0') {
+      --end;
+    }
+    if (decimal[end - 1] == '.') --end;
+
+    return decimal.substring(0, end);
   }
 
   @override
