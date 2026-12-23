@@ -281,7 +281,8 @@ abstract class APIModule with Initializable {
 
     if (apiSecurity != null) {
       if (routeName == authenticationRoute) {
-        return apiSecurity.doRequestAuthentication(request);
+        return apiRoot.refuseAuthenticationQueryParameters<T>(request) ??
+            apiSecurity.doRequestAuthentication(request);
       } else if (request.authentication == null) {
         return apiSecurity.resumeAuthenticationByRequest(request).then((_) {
           return _callImpl<T>(request, routeName);
@@ -1343,27 +1344,40 @@ class APIModuleProxyCallerResponseError extends APIModuleProxyCallerError {
 }
 
 abstract class APIModuleProxyCallerListener<T>
-    implements ClassProxyMethodInfoListener<T> {
+    implements ClassProxyListener<T> {
   /// The default response error handler.
   static APIModuleProxyResponseErrorHandler? defaultErrorHandler;
 
-  /// If a call to the method of [methodInfo] is sensitive: the method, or one
-  /// of its parameters, is annotated with [APISensitive].
-  static bool isSensitiveCall(ClassProxyMethodInfo? methodInfo) =>
-      methodInfo != null &&
-      (methodInfo.hasAnnotation(APISensitive.annotationName) ||
-          methodInfo
-              .parametersWithAnnotation(APISensitive.annotationName)
-              .isNotEmpty);
+  /// If the call with [parameters] is sensitive: the called method, or one of
+  /// its parameters, is annotated with [APISensitive].
+  ///
+  /// [parameters] should be the [Map] received by [onCall]: the annotations go
+  /// with that instance ([ClassProxyMethodInfo.of]), not with a copy.
+  static bool isSensitiveCall(Map<String, Object?> parameters) {
+    var methodInfo = ClassProxyMethodInfo.of(parameters);
+    return methodInfo != null &&
+        (methodInfo.hasAnnotation(APISensitive.annotationName) ||
+            methodInfo
+                .parametersWithAnnotation(APISensitive.annotationName)
+                .isNotEmpty);
+  }
 
-  /// [parameters] for an error or a log, with the sensitive values as
-  /// `<sensitive>`: the ones annotated with [APISensitive] (all, if it's in
-  /// the method), and, as in the server's logs, the ones with a sensitive
-  /// name ([APIRequest.isSensitiveName], e.g. `password`).
+  /// The [parameters] of a call (see [isSensitiveCall]) for an error or a log,
+  /// with the sensitive values as `<sensitive>`:
+  /// - the ones annotated with [APISensitive] (all, if it's in the method);
+  /// - the ones sensitive in [routeHandler], if known (a direct call);
+  /// - as in the server's logs, the ones with a sensitive name
+  ///   ([APIRequest.isSensitiveName], e.g. `password`), also inside a [Map] or
+  ///   a [List] (e.g. an entity as JSON).
+  ///
+  /// A secret inside an entity with a name that doesn't tell it is one (e.g.
+  /// `pin`) isn't known by a client: annotate that parameter.
   static Map<String, Object?> maskSensitiveParameters(
-    Map<String, Object?> parameters, [
-    ClassProxyMethodInfo? methodInfo,
-  ]) {
+    Map<String, Object?> parameters, {
+    APIRouteHandler? routeHandler,
+  }) {
+    var methodInfo = ClassProxyMethodInfo.of(parameters);
+
     var allSensitive =
         methodInfo?.hasAnnotation(APISensitive.annotationName) ?? false;
 
@@ -1372,25 +1386,41 @@ abstract class APIModuleProxyCallerListener<T>
         const <String>{};
 
     return parameters.map((name, value) {
-      // A `null` isn't a secret, and helps to debug the call.
       var sensitive =
-          value != null &&
-          (allSensitive ||
-              sensitiveNames.contains(name) ||
-              APIRequest.isSensitiveName(name));
-      return MapEntry(name, sensitive ? '<sensitive>' : value);
+          allSensitive ||
+          sensitiveNames.contains(name) ||
+          (routeHandler?.isSensitiveParameter(name) ?? false);
+      return MapEntry(name, _maskSensitiveValue(name, value, sensitive));
     });
   }
 
-  /// Calls [onCall]: a listener that ignores the method's annotations.
-  @override
-  Object? onCallWithInfo(
-    T instance,
-    String methodName,
-    Map<String, dynamic> parameters,
-    TypeReflection? returnType,
-    ClassProxyMethodInfo methodInfo,
-  ) => onCall(instance, methodName, parameters, returnType);
+  /// [value] of the parameter, or [Map] entry, [name]: masked if [sensitive]
+  /// or by its name, otherwise with its entries checked. Used by
+  /// [maskSensitiveParameters].
+  static Object? _maskSensitiveValue(
+    String name,
+    Object? value, [
+    bool sensitive = false,
+  ]) {
+    // A `null` isn't a secret, and helps to debug the call.
+    if (value == null) return null;
+    if (sensitive || APIRequest.isSensitiveName(name)) return '<sensitive>';
+    return _maskSensitiveEntries(value);
+  }
+
+  /// [value] with the entries of its maps (at any depth) checked by
+  /// [_maskSensitiveValue]. A list of primitives (e.g. bytes) isn't copied.
+  static Object? _maskSensitiveEntries(Object? value) {
+    if (value is Map) {
+      return <Object?, Object?>{
+        for (var e in value.entries)
+          e.key: _maskSensitiveValue('${e.key}', e.value),
+      };
+    } else if (value is List && !value.isPrimitiveList) {
+      return value.map(_maskSensitiveEntries).toList();
+    }
+    return value;
+  }
 
   Object? resolveResponse(TypeReflection? returnType, dynamic json) {
     if (returnType == null || json == null) {
@@ -1447,26 +1477,9 @@ class APIModuleProxyDirectCaller<T> extends APIModuleProxyCallerListener<T> {
     String methodName,
     Map<String, dynamic> parameters,
     TypeReflection? returnType,
-  ) => _callRoute(methodName, parameters, returnType, null);
-
-  /// As [onCall]: there's no URL to keep the sensitive parameters out of,
-  /// [methodInfo] is only used to mask them in an error.
-  @override
-  FutureOr onCallWithInfo(
-    T instance,
-    String methodName,
-    Map<String, dynamic> parameters,
-    TypeReflection? returnType,
-    ClassProxyMethodInfo methodInfo,
-  ) => _callRoute(methodName, parameters, returnType, methodInfo);
-
-  /// Implementation of [onCall] and [onCallWithInfo].
-  Future<dynamic> _callRoute(
-    String methodName,
-    Map<String, dynamic> parameters,
-    TypeReflection? returnType,
-    ClassProxyMethodInfo? methodInfo,
   ) async {
+    // There's no URL to keep the sensitive parameters out of: they are only
+    // masked in an error.
     var response = api.call(
       APIRequest.get(
         '$moduleName/$methodName',
@@ -1487,7 +1500,7 @@ class APIModuleProxyDirectCaller<T> extends APIModuleProxyCallerListener<T> {
           methodName: methodName,
           parameters: APIModuleProxyCallerListener.maskSensitiveParameters(
             parameters,
-            methodInfo,
+            routeHandler: response.apiRequest?.routeHandler,
           ),
         );
 
@@ -1551,6 +1564,12 @@ class APIModuleProxyDirectCaller<T> extends APIModuleProxyCallerListener<T> {
   }
 }
 
+/// Handles a call of an [APIModuleProxyHttpCaller], instead of its own request
+/// (if it returns non-`null`).
+///
+/// A handler that sends the parameters in a URL should check
+/// `APIModuleProxyCallerListener.isSensitiveCall(parameters)` first: a URL is
+/// kept in access logs.
 typedef APIModuleHttpProxyRequestHandler = FutureOr<dynamic>? Function(
   APIModuleProxyHttpCaller proxy,
   String methodName,
@@ -1615,8 +1634,8 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
   /// instead, since servers, proxies and load balancers can refuse it. `null`
   /// for no limit.
   ///
-  /// A route that only accepts `GET` (e.g. registered with
-  /// [APIRouteBuilder.getFrom]) can't be called with a longer URL.
+  /// If the route only accepts `GET` (e.g. registered with
+  /// [APIRouteBuilder.getFrom]) the call is sent again, by `GET`.
   int? maxGetURLLength = defaultMaxGetURLLength;
 
   /// The length of the `GET` URL of [path] with [parameters]. Used by
@@ -1638,15 +1657,19 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
   /// Sent by `GET`, with [parameters] in the URL, or by `POST`, with them as a
   /// JSON body, if:
   /// - one isn't a primitive value;
-  /// - the route, or one of its parameters, is sensitive ([APISensitive], in
-  ///   [methodInfo]): a URL is kept in access logs;
+  /// - the call is sensitive ([APISensitive], see
+  ///   [APIModuleProxyCallerListener.isSensitiveCall]): a URL is kept in access
+  ///   logs. Throws if the route doesn't accept `POST`;
   /// - the URL would be longer than [maxGetURLLength].
+  ///
+  /// The [APISensitive] annotations go with the [parameters] instance: a
+  /// subclass that changes a copy of it, in [onCall] or here, must attach them
+  /// to the copy ([ClassProxyMethodInfo.attachTo]).
   Future<dynamic> doRequest(
     String methodName,
     Map<String, Object?> parameters,
-    TypeReflection? returnType, {
-    ClassProxyMethodInfo? methodInfo,
-  }) async {
+    TypeReflection? returnType,
+  ) async {
     var requestHandler = this.requestHandler;
 
     if (requestHandler != null) {
@@ -1654,9 +1677,13 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
       if (ret != null) return ret;
     }
 
-    var needsJsonRequest = APIModuleProxyCallerListener.isSensitiveCall(
-      methodInfo,
+    var sensitiveCall = APIModuleProxyCallerListener.isSensitiveCall(
+      parameters,
     );
+
+    var needsJsonRequest = sensitiveCall;
+
+    var methodInfo = ClassProxyMethodInfo.of(parameters);
 
     parameters = parameters.map((key, value) {
       Object? val = value;
@@ -1673,6 +1700,9 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
 
       return MapEntry(key, val);
     });
+
+    // To the new `Map`, for `maskSensitiveParameters` below.
+    methodInfo?.attachTo(parameters);
 
     bool returnsBytes = false;
 
@@ -1691,15 +1721,20 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
     var path = modulePath.isNotEmpty ? '$modulePath/$methodName' : methodName;
 
     final maxGetURLLength = this.maxGetURLLength;
-    if (!needsJsonRequest &&
+    var isLongURL =
+        !needsJsonRequest &&
         maxGetURLLength != null &&
-        _getURLLength(path, parameters) > maxGetURLLength) {
-      needsJsonRequest = true;
-    }
+        _getURLLength(path, parameters) > maxGetURLLength;
+
+    Future<HttpResponse> requestGET() => httpClient.get(
+      path,
+      parameters: parameters,
+      responseType: responseType,
+    );
 
     HttpMethod method;
     HttpResponse response;
-    if (needsJsonRequest) {
+    if (needsJsonRequest || isLongURL) {
       method = HttpMethod.POST;
       response = await httpClient.post(
         path,
@@ -1707,12 +1742,31 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
         contentType: MimeType.json,
         responseType: responseType,
       );
+
+      // The route wasn't called (it only accepts `GET`), and a `404` isn't an
+      // error for `parseResponse`: the call would silently return `null`.
+      if (isLongURL && _isNoRouteResponse(response)) {
+        method = HttpMethod.GET;
+        response = await requestGET();
+      }
     } else {
       method = HttpMethod.GET;
-      response = await httpClient.get(
-        path,
-        parameters: parameters,
-        responseType: responseType,
+      response = await requestGET();
+    }
+
+    // Only used in an error:
+    var maskedParameters = APIModuleProxyCallerListener.maskSensitiveParameters(
+      parameters,
+    );
+
+    if (sensitiveCall && _isNoRouteResponse(response)) {
+      _throwResponseError(
+        response,
+        "Sensitive route not found: it must accept `POST`",
+        requestMethod: method,
+        requestPath: path,
+        methodName: methodName,
+        parameters: maskedParameters,
       );
     }
 
@@ -1721,13 +1775,16 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
       requestMethod: method,
       requestPath: path,
       methodName: methodName,
-      // Only used in an error:
-      parameters: APIModuleProxyCallerListener.maskSensitiveParameters(
-        parameters,
-        methodInfo,
-      ),
+      parameters: maskedParameters,
     );
   }
+
+  /// If [response] is the server's `404` for a path, and method, without a
+  /// route ([APIRoot.onNoRouteForPath]): not a `404` returned by the route.
+  /// Used by [doRequest].
+  static bool _isNoRouteResponse(HttpResponse response) =>
+      response.status == 404 &&
+      (response.bodyAsString ?? '').contains(APIRoot.noRouteForPathMessage);
 
   /// Parses [response]. If it's an error, calls the error handler and throws
   /// an [APIModuleProxyCallerResponseError] with [parameters], which should
@@ -1740,42 +1797,61 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
     Map<String, Object?>? parameters,
   }) {
     if (response.isError) {
-      var error = parseResponseBody(response);
-
-      var responseError = APIModuleProxyCallerResponseError(
-        'Response ERROR> $error',
-        request: {
-          'requestMethod': requestMethod?.name,
-          'requestPath': requestPath,
-          'responseStatus': response.status,
-        },
-        response: response,
-        responseStatus: parseAPIResponseStatus(response.status),
-        responseError: error,
-        module: modulePath,
+      _throwResponseError(
+        response,
+        parseResponseBody(response),
+        requestMethod: requestMethod,
+        requestPath: requestPath,
         methodName: methodName,
         parameters: parameters,
       );
-
-      final errorHandler =
-          this.errorHandler ??
-          defaultErrorHandler ??
-          APIModuleProxyCallerListener.defaultErrorHandler;
-
-      if (errorHandler != null) {
-        try {
-          errorHandler(responseError);
-        } catch (e, s) {
-          _log.severe("Error calling `errorHandler`!", e, s);
-        }
-      }
-
-      throw responseError;
     }
 
     if (response.isNotOK) return null;
 
     return parseResponseBody(response);
+  }
+
+  /// Calls the error handler and throws the
+  /// [APIModuleProxyCallerResponseError] of [response], with [error]. Used by
+  /// [parseResponse] and [doRequest].
+  Never _throwResponseError(
+    HttpResponse response,
+    Object? error, {
+    HttpMethod? requestMethod,
+    String? requestPath,
+    String? methodName,
+    Map<String, Object?>? parameters,
+  }) {
+    var responseError = APIModuleProxyCallerResponseError(
+      'Response ERROR> $error',
+      request: {
+        'requestMethod': requestMethod?.name,
+        'requestPath': requestPath,
+        'responseStatus': response.status,
+      },
+      response: response,
+      responseStatus: parseAPIResponseStatus(response.status),
+      responseError: error,
+      module: modulePath,
+      methodName: methodName,
+      parameters: parameters,
+    );
+
+    final errorHandler =
+        this.errorHandler ??
+        defaultErrorHandler ??
+        APIModuleProxyCallerListener.defaultErrorHandler;
+
+    if (errorHandler != null) {
+      try {
+        errorHandler(responseError);
+      } catch (e, s) {
+        _log.severe("Error calling `errorHandler`!", e, s);
+      }
+    }
+
+    throw responseError;
   }
 
   Object? parseResponseBody(HttpResponse response) {
@@ -1899,25 +1975,6 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
     TypeReflection? returnType,
   ) async {
     var json = await doRequest(methodName, parameters, returnType);
-    return resolveResponse(returnType, json);
-  }
-
-  /// As [onCall], with the [APISensitive] annotations of the method: see
-  /// [doRequest].
-  @override
-  Future onCallWithInfo(
-    dynamic instance,
-    String methodName,
-    Map<String, Object?> parameters,
-    TypeReflection? returnType,
-    ClassProxyMethodInfo methodInfo,
-  ) async {
-    var json = await doRequest(
-      methodName,
-      parameters,
-      returnType,
-      methodInfo: methodInfo,
-    );
     return resolveResponse(returnType, json);
   }
 }

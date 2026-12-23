@@ -7,7 +7,7 @@ import 'package:async_extension/async_extension.dart';
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart' show sha256, sha384, sha512;
 import 'package:logging/logging.dart' as logging;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 import 'package:meta/meta_meta.dart';
 import 'package:reflection_factory/reflection_factory.dart';
 import 'package:shared_map/shared_map.dart';
@@ -245,6 +245,10 @@ abstract class APIRoot with Initializable, Closable {
   /// query string is refused (`400`), before the route is called. If `false`
   /// (the default) it's only logged as a warning.
   ///
+  /// Also a password or a token in the URL of the [authenticationRoute]
+  /// ([refuseAuthenticationQueryParameters]). Not a token in the URL of
+  /// another route, e.g. to open a link.
+  ///
   /// From the [apiConfig] key `refuse_sensitive_query_parameters`. Set it once
   /// no client still sends them by `GET` (e.g. an app built with an older
   /// proxy, in a browser cache).
@@ -254,6 +258,34 @@ abstract class APIRoot with Initializable, Closable {
         false,
       ) ??
       false;
+
+  /// The `400` response for an HTTP [request] to the [authenticationRoute]
+  /// with a credential (e.g. `password`: [APIRequest.isSensitiveName]) in its
+  /// URL query string, if [refuseSensitiveQueryParameters]. Otherwise `null`.
+  ///
+  /// The authentication isn't an [APIRouteHandler], which does this check for
+  /// the other routes. Used by [APIRoot] and [APIModule], before calling
+  /// [APISecurity.doRequestAuthentication].
+  @internal
+  APIResponse<T>? refuseAuthenticationQueryParameters<T>(APIRequest request) {
+    if (request.originalRequest == null || !refuseSensitiveQueryParameters) {
+      return null;
+    }
+
+    var refuse = request.requestedUri.queryParameters.keys.any(
+      APIRequest.isSensitiveName,
+    );
+    if (!refuse) return null;
+
+    // Not with the names: they are the client's text. The authentication
+    // doesn't read a JSON body (`APISecurity.getRequestParameterPassword`).
+    return APIResponse<T>.badRequest(
+      error:
+          'Credentials in the URL query string. Send them in the '
+          '`Authorization` header, or in a form body '
+          '(`application/x-www-form-urlencoded`).',
+    );
+  }
 
   APIRoot(
     this.name,
@@ -1194,7 +1226,8 @@ abstract class APIRoot with Initializable, Closable {
     if (module == null && apiSecurity != null) {
       if (apiRequest.pathPartAt(0) == authenticationRoute ||
           apiRequest.pathPartAt(1) == authenticationRoute) {
-        return apiSecurity.doRequestAuthentication(apiRequest);
+        return refuseAuthenticationQueryParameters<T>(apiRequest) ??
+            apiSecurity.doRequestAuthentication(apiRequest);
       }
     }
 
@@ -1262,6 +1295,11 @@ abstract class APIRoot with Initializable, Closable {
     var def = defaultModuleName;
     return def != null ? _modules![def] : null;
   }
+
+  /// The start of the `404` payload of [onNoRouteForPath]. An
+  /// [APIModuleProxyHttpCaller] uses it to tell this `404` from one returned by
+  /// a route.
+  static const String noRouteForPathMessage = 'NOT FOUND: No route for path';
 
   FutureOr<APIResponse<T>> onNoRouteForPath<T>(APIRequest request) {
     var posResponse = callHandlers<T>(
@@ -1481,11 +1519,18 @@ class APIRouteConfig {
   /// for a route added without reflection (also merged with the
   /// [APISensitive] parameters of a reflected route's method). See
   /// [APIRouteHandler.sensitiveParameters].
+  ///
+  /// Only for the server: in the method of a reflected route use
+  /// [APISensitive], since an [APIModuleProxy] client doesn't know this config
+  /// and would still send the values in a `GET` URL.
   final Set<String> sensitiveParameters;
 
   /// If `true` the whole route is sensitive: all its parameters are, also
-  /// the ones it doesn't declare. As an [APISensitive] in the route's method,
-  /// which also sets it.
+  /// the ones it doesn't declare. Set by an [APISensitive] in the route's
+  /// method.
+  ///
+  /// Only for the server, as [sensitiveParameters]: in a method use
+  /// [APISensitive].
   final bool sensitive;
 
   const APIRouteConfig({
@@ -1704,18 +1749,22 @@ abstract class APIRouteHandler<T> {
 
   /// The sensitive parameters (lowercase) already warned about by
   /// [_checkSensitiveQueryParameters]: once per route and parameter, not per
-  /// request.
+  /// request. All the undeclared ones share the entry
+  /// [_undeclaredParameterWarnedKey].
   final Set<String> _sensitiveQueryParametersWarnedCache = <String>{};
 
-  /// The most names kept in [_sensitiveQueryParametersWarnedCache]: in a
-  /// sensitive route ([isSensitive]) any name sent by a client is sensitive,
-  /// and shouldn't grow it (or the log) forever.
-  static const int _sensitiveQueryParametersWarnedCacheLimit = 100;
+  /// See [_sensitiveQueryParametersWarnedCache]. Not a parameter name.
+  static const String _undeclaredParameterWarnedKey = '';
 
   /// Logs a warning (once per parameter) when a sensitive parameter
   /// ([isSensitiveParameter]) is received in the URL query string of an HTTP
   /// request: a URL is kept in access logs (servers, proxies, load
   /// balancers), where it can't be masked. Never with the value.
+  ///
+  /// In a sensitive route any parameter is sensitive, but only a declared name
+  /// ([sensitiveParameters]) is logged or sent back: another one is the
+  /// client's text, and may be a secret itself (`?secret`), or a forged log
+  /// line.
   ///
   /// Returns the `400` response if it should be refused
   /// ([APIRoot.refuseSensitiveQueryParameters]), otherwise `null`.
@@ -1726,35 +1775,34 @@ abstract class APIRouteHandler<T> {
     if (request.originalRequest == null) return null;
     if (!isSensitive && sensitiveParameters.isEmpty) return null;
 
-    List<String>? received;
+    var received = false;
+    var known = <String>[];
 
     for (var name in request.requestedUri.queryParameters.keys) {
       if (!isSensitiveParameter(name)) continue;
 
-      (received ??= []).add(name);
+      received = true;
 
-      var warned = _sensitiveQueryParametersWarnedCache;
-      if (warned.length >= _sensitiveQueryParametersWarnedCacheLimit ||
-          !warned.add(name.toLowerCase())) {
+      var nameLC = name.toLowerCase();
+      var declared = sensitiveParameters.contains(nameLC);
+      if (declared) known.add(name);
+
+      if (!_sensitiveQueryParametersWarnedCache.add(
+        declared ? nameLC : _undeclaredParameterWarnedKey,
+      )) {
         continue;
       }
 
       _log.warning(
-        "Sensitive parameter `$name` of route `${module.name}.$routeName` "
-        "received in the URL query string: send it in the request body "
-        "(a URL is kept in access logs).",
+        "Sensitive parameter ${declared ? '`$name`' : '(undeclared)'} of route "
+        "`${module.name}.$routeName` received in the URL query string: send "
+        "it in the request body (a URL is kept in access logs).",
       );
     }
 
-    if (received == null || !module.apiRoot.refuseSensitiveQueryParameters) {
+    if (!received || !module.apiRoot.refuseSensitiveQueryParameters) {
       return null;
     }
-
-    // Only the names the route knows: another one (in a sensitive route) is
-    // the client's text, not to be echoed in a response.
-    var known = received
-        .where((name) => sensitiveParameters.contains(name.toLowerCase()))
-        .toList();
 
     return APIResponse<T>.badRequest(
       error:
@@ -2086,7 +2134,7 @@ class APIRouteInfo {
 }
 
 APIResponse<T> _responseNotFoundNoRouteForPath<T>(APIRequest request) {
-  var payload = 'NOT FOUND: No route for path "${request.path}"';
+  var payload = '${APIRoot.noRouteForPathMessage} "${request.path}"';
   return APIResponse.notFound(payloadDynamic: payload);
 }
 

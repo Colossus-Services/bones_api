@@ -26,7 +26,61 @@ class VaultAPIRoot extends APIRoot {
       );
 
   @override
-  Set<APIModule> loadModules() => {VaultModule(this)};
+  late final APISecurity security = _VaultSecurity();
+
+  @override
+  Set<APIModule> loadModules() => {VaultModule(this), GetOnlyModule(this)};
+}
+
+/// Accepts the password `PASS-SECRET`.
+class _VaultSecurity extends APISecurity {
+  @override
+  FutureOr<bool> checkCredentialPassword(APICredential credential) =>
+      credential.checkPassword('PASS-SECRET');
+
+  @override
+  FutureOr<List<APIPermission>> getCredentialPermissions(
+    APICredential credential,
+    List<APIPermission>? previousPermissions,
+  ) => [];
+}
+
+/// A module whose routes only accept `GET`.
+@EnableReflection()
+class GetOnlyModule extends APIModule {
+  GetOnlyModule(APIRoot apiRoot) : super(apiRoot, 'getonly');
+
+  @override
+  void configure() => routes.getFrom(reflection);
+
+  APIResponse<String> describe(String text) =>
+      APIResponse.ok('got ${text.length}');
+
+  APIResponse<String> open(@APISensitive() String combination) =>
+      APIResponse.ok('opened');
+}
+
+@APIModuleProxy('GetOnlyModule')
+class GetOnlyModuleProxy extends APIModuleProxyCaller {
+  GetOnlyModuleProxy(super.target) : super(moduleName: 'getonly');
+}
+
+/// An app's caller that overrides `onCall` (e.g. to log or retry).
+class _InterceptorHttpCaller<T> extends APIModuleProxyHttpCaller<T> {
+  final calls = <String>[];
+
+  _InterceptorHttpCaller(super.httpClient) : super(moduleRoute: 'vault');
+
+  @override
+  Future onCall(
+    dynamic instance,
+    String methodName,
+    Map<String, Object?> parameters,
+    TypeReflection? returnType,
+  ) {
+    calls.add(methodName);
+    return super.onCall(instance, methodName, parameters, returnType);
+  }
 }
 
 @EnableReflection()
@@ -81,6 +135,13 @@ class VaultModule extends APIModule {
 
   APIResponse<String> describeFail(int id, String password) =>
       APIResponse.error(error: 'Failed: #$id');
+
+  APIResponse<String> registerFail(Map<String, Object?> user) =>
+      APIResponse.error(error: 'Failed');
+
+  /// A `404` returned by the route itself.
+  @APISensitive()
+  APIResponse<String?> find(String? code) => APIResponse.notFound();
 }
 
 @APIModuleProxy('VaultModule')
@@ -157,11 +218,118 @@ void main() {
         expect(response.status, isNot(equals(400)));
       });
 
-      // Also a parameter that the route doesn't declare:
-      for (var name in ['current', 'other']) {
-        expect(logs, contains('Sensitive parameter `$name` of route'));
-      }
+      expect(logs, contains('Sensitive parameter `current` of route'));
+      // Also a parameter that the route doesn't declare, without its name:
+      expect(logs, contains('Sensitive parameter (undeclared) of route'));
+      expect(logs, isNot(contains('`other`')));
       expect(logs, isNot(contains('-SECRET')));
+    });
+
+    test('the warning never has a text of the client', () async {
+      var client = mercury.HttpClient(apiServer.url);
+
+      var logs = await capturedLogs(() async {
+        // More undeclared names than any limit, a value without a name, and a
+        // line break:
+        for (var i = 0; i < 110; ++i) {
+          await client.get('vault/find?made-up-$i=1');
+        }
+        await client.get('vault/find?NAME-SECRET');
+        await client.get('vault/find?a%0AFORGED-LINE=1');
+      });
+
+      expect('(undeclared)'.allMatches(logs), hasLength(1));
+      for (var text in ['made-up', 'NAME-SECRET', 'FORGED-LINE']) {
+        expect(logs, isNot(contains(text)));
+      }
+
+      // A declared one is still warned about:
+      logs = await capturedLogs(() async {
+        await client.get('vault/find?code=CODE-SECRET');
+      });
+      expect(logs, contains('Sensitive parameter `code` of route'));
+      expect(logs, isNot(contains('CODE-SECRET')));
+    });
+
+    test('a route that only accepts GET', () async {
+      var getOnly = GetOnlyModuleProxy(mercury.HttpClient(apiServer.url));
+
+      // A long URL: sent again by GET.
+      expect(await getOnly.describe('x' * 3000), equals('got 3000'));
+
+      // Never the sensitive ones: an error, not `null`.
+      var error = await _errorOf(() => getOnly.open('abc'));
+      expect(error.responseError, contains('must accept `POST`'));
+      expect(error.responseStatus, equals(APIResponseStatus.NOT_FOUND));
+      expect(error.parameters, equals({'combination': '<sensitive>'}));
+
+      // A `404` of the route is still `null`:
+      expect(await proxy.find('abc'), isNull);
+    });
+
+    test('a caller that overrides `onCall` intercepts all the calls', () async {
+      var caller = _InterceptorHttpCaller<dynamic>(
+        mercury.HttpClient(apiServer.url),
+      );
+      var proxy = VaultModuleProxy(caller);
+
+      expect(await proxy.open(7, 'abc'), equals('POST [] [7, abc]'));
+      expect(await proxy.describe(7, 'abc'), startsWith('GET ['));
+      expect(caller.calls, equals(['open', 'describe']));
+    });
+
+    test('a `requestHandler` knows if the call is sensitive', () async {
+      var sensitive = <String, bool>{};
+
+      var caller = APIModuleProxyHttpCaller<dynamic>(
+        mercury.HttpClient(apiServer.url),
+        moduleRoute: 'vault',
+      );
+      caller.requestHandler = (caller, methodName, parameters) {
+        sensitive[methodName] = APIModuleProxyCallerListener.isSensitiveCall(
+          parameters,
+        );
+        return null;
+      };
+
+      var proxy = VaultModuleProxy(caller);
+      await proxy.open(7, 'abc');
+      await proxy.change('a', 'b');
+      await proxy.describe(7, 'abc');
+
+      expect(
+        sensitive,
+        equals({'open': true, 'change': true, 'describe': false}),
+      );
+    });
+
+    test('errors: a secret inside a parameter', () async {
+      var error = await _errorOf(
+        () => proxy.registerFail({
+          'name': 'joe',
+          'password': 'A-SECRET',
+          'cards': [
+            {'id': 1, 'accessToken': 'B-SECRET'},
+          ],
+          'tags': ['a', 'b'],
+          'token': null,
+        }),
+      );
+
+      expect(
+        error.parameters,
+        equals({
+          'user': {
+            'name': 'joe',
+            'password': '<sensitive>',
+            'cards': [
+              {'id': 1, 'accessToken': '<sensitive>'},
+            ],
+            'tags': ['a', 'b'],
+            'token': null,
+          },
+        }),
+      );
     });
 
     test('errors: the sensitive parameters masked', () async {
@@ -248,6 +416,31 @@ void main() {
       expect(response.bodyAsString, isNot(contains('any')));
 
       expect((await client.get('vault/manual')).status, equals(200));
+    });
+
+    test('authentication: the password in the URL', () async {
+      for (var path in ['authenticate', 'vault/authenticate']) {
+        var response = await client.get(
+          path,
+          parameters: {'username': 'joe', 'password': 'PASS-SECRET'},
+        );
+        expect(response.status, equals(400), reason: path);
+        expect(response.bodyAsString, isNot(contains('PASS-SECRET')));
+
+        // As the error says: in a form body, or in the header.
+        response = await client.post(
+          path,
+          body: 'username=joe&password=PASS-SECRET',
+          contentType: 'application/x-www-form-urlencoded',
+        );
+        expect(response.status, equals(200), reason: path);
+
+        response = await client.get(
+          path,
+          authorization: mercury.BasicCredential('joe', 'PASS-SECRET'),
+        );
+        expect(response.status, equals(200), reason: path);
+      }
     });
 
     test('accepted: in the body, or nothing sensitive', () async {
