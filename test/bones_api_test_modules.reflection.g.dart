@@ -1,6 +1,6 @@
 //
 // GENERATED CODE - DO NOT MODIFY BY HAND!
-// BUILDER: reflection_factory/2.14.1
+// BUILDER: reflection_factory/2.16.0
 // BUILD COMMAND: dart run build_runner build
 //
 
@@ -22,11 +22,16 @@ typedef __TI<T> = TypeInfo<T>;
 typedef __PR = ParameterReflection;
 
 mixin __ReflectionMixin {
-  static final Version _version = Version.parse('2.14.1');
+  static final Version _version = Version.parse('2.16.0');
 
   Version get reflectionFactoryVersion => _version;
 
   List<Reflection> siblingsReflection() => _siblingsReflection();
+}
+
+abstract class __ClassReflectionBase<O> extends ClassReflection<O>
+    with __ReflectionMixin {
+  __ClassReflectionBase(super.classType, super.className, [super.object]);
 }
 
 Symbol? _getSymbol(String? key) {
@@ -63,8 +68,7 @@ UserModule UserModule$fromJson(Map<String, Object?> map) =>
 UserModule UserModule$fromJsonEncoded(String jsonEncoded) =>
     UserModule$reflection.staticInstance.fromJsonEncoded(jsonEncoded);
 
-class AboutModule$reflection extends ClassReflection<AboutModule>
-    with __ReflectionMixin {
+class AboutModule$reflection extends __ClassReflectionBase<AboutModule> {
   static final Expando<AboutModule$reflection> _objectReflections = Expando();
 
   factory AboutModule$reflection([AboutModule? object]) {
@@ -131,20 +135,8 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<AboutModule>> _constructors =
-      {};
-
   @override
-  ConstructorReflection<AboutModule>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<AboutModule>? _constructorImpl(String constructorName) {
+  ConstructorReflection<AboutModule>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -203,52 +195,8 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<AboutModule, dynamic>>
-  _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<AboutModule, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<AboutModule, T>? field<T>(
-    String fieldName, [
-    AboutModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<AboutModule, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<AboutModule, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<AboutModule, T>;
-  }
-
-  FieldReflection<AboutModule, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<AboutModule, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<AboutModule, dynamic>? _fieldImpl(
+  FieldReflection<AboutModule, dynamic>? fieldImpl(
     String fieldName,
     AboutModule? obj,
   ) {
@@ -258,72 +206,67 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
 
     switch (lc) {
       case 'apiroot':
-        return FieldReflection<AboutModule, APIRoot>(
+        return FieldReflection<AboutModule, APIRoot>.direct(
           this,
           APIModule,
           const __TR<APIRoot>(APIRoot),
           'apiRoot',
           false,
-          (o) =>
-              () => o!.apiRoot,
+          (o) => o.apiRoot,
           null,
           obj,
           true,
         );
       case 'name':
-        return FieldReflection<AboutModule, String>(
+        return FieldReflection<AboutModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
+          (o) => o.name,
           null,
           obj,
           true,
         );
       case 'version':
-        return FieldReflection<AboutModule, String?>(
+        return FieldReflection<AboutModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'version',
           true,
-          (o) =>
-              () => o!.version,
+          (o) => o.version,
           null,
           obj,
           true,
         );
       case 'apiconfig':
-        return FieldReflection<AboutModule, APIConfig>(
+        return FieldReflection<AboutModule, APIConfig>.direct(
           this,
           APIModule,
           const __TR<APIConfig>(APIConfig),
           'apiConfig',
           false,
-          (o) =>
-              () => o!.apiConfig,
+          (o) => o.apiConfig,
           null,
           obj,
           false,
         );
       case 'defaultroutename':
-        return FieldReflection<AboutModule, String?>(
+        return FieldReflection<AboutModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'defaultRouteName',
           true,
-          (o) =>
-              () => o!.defaultRouteName,
+          (o) => o.defaultRouteName,
           null,
           obj,
           false,
         );
       case 'cronjobs':
-        return FieldReflection<AboutModule, List<APICronJob>>(
+        return FieldReflection<AboutModule, List<APICronJob>>.direct(
           this,
           APIModule,
           const __TR<List<APICronJob>>(List, <__TR>[
@@ -331,27 +274,25 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
           ]),
           'cronJobs',
           false,
-          (o) =>
-              () => o!.cronJobs,
+          (o) => o.cronJobs,
           null,
           obj,
           false,
         );
       case 'allroutesnames':
-        return FieldReflection<AboutModule, Set<String>>(
+        return FieldReflection<AboutModule, Set<String>>.direct(
           this,
           APIModule,
           __TR.tSetString,
           'allRoutesNames',
           false,
-          (o) =>
-              () => o!.allRoutesNames,
+          (o) => o.allRoutesNames,
           null,
           obj,
           false,
         );
       case 'routes':
-        return FieldReflection<AboutModule, APIRouteBuilder<APIModule>>(
+        return FieldReflection<AboutModule, APIRouteBuilder<APIModule>>.direct(
           this,
           APIModule,
           const __TR<APIRouteBuilder<APIModule>>(APIRouteBuilder, <__TR>[
@@ -359,106 +300,98 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
           ]),
           'routes',
           false,
-          (o) =>
-              () => o!.routes,
+          (o) => o.routes,
           null,
           obj,
           false,
         );
       case 'authenticationroute':
-        return FieldReflection<AboutModule, String>(
+        return FieldReflection<AboutModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'authenticationRoute',
           false,
-          (o) =>
-              () => o!.authenticationRoute,
+          (o) => o.authenticationRoute,
           null,
           obj,
           false,
         );
       case 'security':
-        return FieldReflection<AboutModule, APISecurity?>(
+        return FieldReflection<AboutModule, APISecurity?>.direct(
           this,
           APIModule,
           const __TR<APISecurity>(APISecurity),
           'security',
           true,
-          (o) =>
-              () => o!.security,
+          (o) => o.security,
           null,
           obj,
           false,
         );
       case 'hashcode':
-        return FieldReflection<AboutModule, int>(
+        return FieldReflection<AboutModule, int>.direct(
           this,
           APIModule,
           __TR.tInt,
           'hashCode',
           false,
-          (o) =>
-              () => o!.hashCode,
+          (o) => o.hashCode,
           null,
           obj,
           false,
           const [override],
         );
       case 'initializationstatus':
-        return FieldReflection<AboutModule, InitializationStatus>(
+        return FieldReflection<AboutModule, InitializationStatus>.direct(
           this,
           Initializable,
           const __TR<InitializationStatus>(InitializationStatus),
           'initializationStatus',
           false,
-          (o) =>
-              () => o!.initializationStatus,
+          (o) => o.initializationStatus,
           null,
           obj,
           false,
         );
       case 'isinitialized':
-        return FieldReflection<AboutModule, bool>(
+        return FieldReflection<AboutModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitialized',
           false,
-          (o) =>
-              () => o!.isInitialized,
+          (o) => o.isInitialized,
           null,
           obj,
           false,
         );
       case 'isinitializing':
-        return FieldReflection<AboutModule, bool>(
+        return FieldReflection<AboutModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitializing',
           false,
-          (o) =>
-              () => o!.isInitializing,
+          (o) => o.isInitializing,
           null,
           obj,
           false,
         );
       case 'isasyncinitialization':
-        return FieldReflection<AboutModule, bool>(
+        return FieldReflection<AboutModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isAsyncInitialization',
           false,
-          (o) =>
-              () => o!.isAsyncInitialization,
+          (o) => o.isAsyncInitialization,
           null,
           obj,
           false,
         );
       case 'cyclicdependencies':
-        return FieldReflection<AboutModule, List<Initializable>>(
+        return FieldReflection<AboutModule, List<Initializable>>.direct(
           this,
           Initializable,
           const __TR<List<Initializable>>(List, <__TR>[
@@ -466,8 +399,7 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
           ]),
           'cyclicDependencies',
           false,
-          (o) =>
-              () => o!.cyclicDependencies,
+          (o) => o.cyclicDependencies,
           null,
           obj,
           false,
@@ -538,52 +470,8 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  static final Map<String, MethodReflection<AboutModule, dynamic>>
-  _methodsNoObject = {};
-
-  final Map<String, MethodReflection<AboutModule, dynamic>> _methodsObject = {};
-
   @override
-  MethodReflection<AboutModule, R>? method<R>(
-    String methodName, [
-    AboutModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _methodObjectImpl<R>(methodName);
-      } else {
-        return _methodNoObjectImpl<R>(methodName);
-      }
-    } else if (identical(obj, object)) {
-      return _methodObjectImpl<R>(methodName);
-    }
-    return _methodNoObjectImpl<R>(methodName)?.withObject(obj);
-  }
-
-  MethodReflection<AboutModule, R>? _methodNoObjectImpl<R>(String methodName) {
-    final m = _methodsNoObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<AboutModule, R>;
-    }
-    final m2 = _methodImpl(methodName, null);
-    if (m2 == null) return null;
-    _methodsNoObject[methodName] = m2;
-    return m2 as MethodReflection<AboutModule, R>;
-  }
-
-  MethodReflection<AboutModule, R>? _methodObjectImpl<R>(String methodName) {
-    final m = _methodsObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<AboutModule, R>;
-    }
-    var m2 = _methodNoObjectImpl<R>(methodName);
-    if (m2 == null) return null;
-    m2 = m2.withObject(object!);
-    _methodsObject[methodName] = m2;
-    return m2;
-  }
-
-  MethodReflection<AboutModule, dynamic>? _methodImpl(
+  MethodReflection<AboutModule, dynamic>? methodImpl(
     String methodName,
     AboutModule? obj,
   ) {
@@ -1024,8 +912,7 @@ class AboutModule$reflection extends ClassReflection<AboutModule>
       null;
 }
 
-class UserModule$reflection extends ClassReflection<UserModule>
-    with __ReflectionMixin {
+class UserModule$reflection extends __ClassReflectionBase<UserModule> {
   static final Expando<UserModule$reflection> _objectReflections = Expando();
 
   factory UserModule$reflection([UserModule? object]) {
@@ -1092,20 +979,8 @@ class UserModule$reflection extends ClassReflection<UserModule>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<UserModule>> _constructors =
-      {};
-
   @override
-  ConstructorReflection<UserModule>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<UserModule>? _constructorImpl(String constructorName) {
+  ConstructorReflection<UserModule>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -1171,52 +1046,8 @@ class UserModule$reflection extends ClassReflection<UserModule>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<UserModule, dynamic>>
-  _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<UserModule, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<UserModule, T>? field<T>(
-    String fieldName, [
-    UserModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<UserModule, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<UserModule, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<UserModule, T>;
-  }
-
-  FieldReflection<UserModule, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<UserModule, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<UserModule, dynamic>? _fieldImpl(
+  FieldReflection<UserModule, dynamic>? fieldImpl(
     String fieldName,
     UserModule? obj,
   ) {
@@ -1226,72 +1057,67 @@ class UserModule$reflection extends ClassReflection<UserModule>
 
     switch (lc) {
       case 'apiroot':
-        return FieldReflection<UserModule, APIRoot>(
+        return FieldReflection<UserModule, APIRoot>.direct(
           this,
           APIModule,
           const __TR<APIRoot>(APIRoot),
           'apiRoot',
           false,
-          (o) =>
-              () => o!.apiRoot,
+          (o) => o.apiRoot,
           null,
           obj,
           true,
         );
       case 'name':
-        return FieldReflection<UserModule, String>(
+        return FieldReflection<UserModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
+          (o) => o.name,
           null,
           obj,
           true,
         );
       case 'version':
-        return FieldReflection<UserModule, String?>(
+        return FieldReflection<UserModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'version',
           true,
-          (o) =>
-              () => o!.version,
+          (o) => o.version,
           null,
           obj,
           true,
         );
       case 'apiconfig':
-        return FieldReflection<UserModule, APIConfig>(
+        return FieldReflection<UserModule, APIConfig>.direct(
           this,
           APIModule,
           const __TR<APIConfig>(APIConfig),
           'apiConfig',
           false,
-          (o) =>
-              () => o!.apiConfig,
+          (o) => o.apiConfig,
           null,
           obj,
           false,
         );
       case 'defaultroutename':
-        return FieldReflection<UserModule, String?>(
+        return FieldReflection<UserModule, String?>.direct(
           this,
           APIModule,
           __TR.tString,
           'defaultRouteName',
           true,
-          (o) =>
-              () => o!.defaultRouteName,
+          (o) => o.defaultRouteName,
           null,
           obj,
           false,
         );
       case 'cronjobs':
-        return FieldReflection<UserModule, List<APICronJob>>(
+        return FieldReflection<UserModule, List<APICronJob>>.direct(
           this,
           APIModule,
           const __TR<List<APICronJob>>(List, <__TR>[
@@ -1299,27 +1125,25 @@ class UserModule$reflection extends ClassReflection<UserModule>
           ]),
           'cronJobs',
           false,
-          (o) =>
-              () => o!.cronJobs,
+          (o) => o.cronJobs,
           null,
           obj,
           false,
         );
       case 'allroutesnames':
-        return FieldReflection<UserModule, Set<String>>(
+        return FieldReflection<UserModule, Set<String>>.direct(
           this,
           APIModule,
           __TR.tSetString,
           'allRoutesNames',
           false,
-          (o) =>
-              () => o!.allRoutesNames,
+          (o) => o.allRoutesNames,
           null,
           obj,
           false,
         );
       case 'routes':
-        return FieldReflection<UserModule, APIRouteBuilder<APIModule>>(
+        return FieldReflection<UserModule, APIRouteBuilder<APIModule>>.direct(
           this,
           APIModule,
           const __TR<APIRouteBuilder<APIModule>>(APIRouteBuilder, <__TR>[
@@ -1327,106 +1151,98 @@ class UserModule$reflection extends ClassReflection<UserModule>
           ]),
           'routes',
           false,
-          (o) =>
-              () => o!.routes,
+          (o) => o.routes,
           null,
           obj,
           false,
         );
       case 'authenticationroute':
-        return FieldReflection<UserModule, String>(
+        return FieldReflection<UserModule, String>.direct(
           this,
           APIModule,
           __TR.tString,
           'authenticationRoute',
           false,
-          (o) =>
-              () => o!.authenticationRoute,
+          (o) => o.authenticationRoute,
           null,
           obj,
           false,
         );
       case 'security':
-        return FieldReflection<UserModule, APISecurity?>(
+        return FieldReflection<UserModule, APISecurity?>.direct(
           this,
           APIModule,
           const __TR<APISecurity>(APISecurity),
           'security',
           true,
-          (o) =>
-              () => o!.security,
+          (o) => o.security,
           null,
           obj,
           false,
         );
       case 'hashcode':
-        return FieldReflection<UserModule, int>(
+        return FieldReflection<UserModule, int>.direct(
           this,
           APIModule,
           __TR.tInt,
           'hashCode',
           false,
-          (o) =>
-              () => o!.hashCode,
+          (o) => o.hashCode,
           null,
           obj,
           false,
           const [override],
         );
       case 'initializationstatus':
-        return FieldReflection<UserModule, InitializationStatus>(
+        return FieldReflection<UserModule, InitializationStatus>.direct(
           this,
           Initializable,
           const __TR<InitializationStatus>(InitializationStatus),
           'initializationStatus',
           false,
-          (o) =>
-              () => o!.initializationStatus,
+          (o) => o.initializationStatus,
           null,
           obj,
           false,
         );
       case 'isinitialized':
-        return FieldReflection<UserModule, bool>(
+        return FieldReflection<UserModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitialized',
           false,
-          (o) =>
-              () => o!.isInitialized,
+          (o) => o.isInitialized,
           null,
           obj,
           false,
         );
       case 'isinitializing':
-        return FieldReflection<UserModule, bool>(
+        return FieldReflection<UserModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isInitializing',
           false,
-          (o) =>
-              () => o!.isInitializing,
+          (o) => o.isInitializing,
           null,
           obj,
           false,
         );
       case 'isasyncinitialization':
-        return FieldReflection<UserModule, bool>(
+        return FieldReflection<UserModule, bool>.direct(
           this,
           Initializable,
           __TR.tBool,
           'isAsyncInitialization',
           false,
-          (o) =>
-              () => o!.isAsyncInitialization,
+          (o) => o.isAsyncInitialization,
           null,
           obj,
           false,
         );
       case 'cyclicdependencies':
-        return FieldReflection<UserModule, List<Initializable>>(
+        return FieldReflection<UserModule, List<Initializable>>.direct(
           this,
           Initializable,
           const __TR<List<Initializable>>(List, <__TR>[
@@ -1434,8 +1250,7 @@ class UserModule$reflection extends ClassReflection<UserModule>
           ]),
           'cyclicDependencies',
           false,
-          (o) =>
-              () => o!.cyclicDependencies,
+          (o) => o.cyclicDependencies,
           null,
           obj,
           false,
@@ -1521,52 +1336,8 @@ class UserModule$reflection extends ClassReflection<UserModule>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  static final Map<String, MethodReflection<UserModule, dynamic>>
-  _methodsNoObject = {};
-
-  final Map<String, MethodReflection<UserModule, dynamic>> _methodsObject = {};
-
   @override
-  MethodReflection<UserModule, R>? method<R>(
-    String methodName, [
-    UserModule? obj,
-  ]) {
-    if (obj == null) {
-      if (object != null) {
-        return _methodObjectImpl<R>(methodName);
-      } else {
-        return _methodNoObjectImpl<R>(methodName);
-      }
-    } else if (identical(obj, object)) {
-      return _methodObjectImpl<R>(methodName);
-    }
-    return _methodNoObjectImpl<R>(methodName)?.withObject(obj);
-  }
-
-  MethodReflection<UserModule, R>? _methodNoObjectImpl<R>(String methodName) {
-    final m = _methodsNoObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<UserModule, R>;
-    }
-    final m2 = _methodImpl(methodName, null);
-    if (m2 == null) return null;
-    _methodsNoObject[methodName] = m2;
-    return m2 as MethodReflection<UserModule, R>;
-  }
-
-  MethodReflection<UserModule, R>? _methodObjectImpl<R>(String methodName) {
-    final m = _methodsObject[methodName];
-    if (m != null) {
-      return m as MethodReflection<UserModule, R>;
-    }
-    var m2 = _methodNoObjectImpl<R>(methodName);
-    if (m2 == null) return null;
-    m2 = m2.withObject(object!);
-    _methodsObject[methodName] = m2;
-    return m2;
-  }
-
-  MethodReflection<UserModule, dynamic>? _methodImpl(
+  MethodReflection<UserModule, dynamic>? methodImpl(
     String methodName,
     UserModule? obj,
   ) {

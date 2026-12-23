@@ -1,6 +1,6 @@
 //
 // GENERATED CODE - DO NOT MODIFY BY HAND!
-// BUILDER: reflection_factory/2.14.1
+// BUILDER: reflection_factory/2.16.0
 // BUILD COMMAND: dart run build_runner build
 //
 
@@ -24,11 +24,16 @@ typedef __PR = ParameterReflection;
 T __argOr$<T>(Object? a, T d) => ConstructorReflection.argOrDefault<T>(a, d);
 
 mixin __ReflectionMixin {
-  static final Version _version = Version.parse('2.14.1');
+  static final Version _version = Version.parse('2.16.0');
 
   Version get reflectionFactoryVersion => _version;
 
   List<Reflection> siblingsReflection() => _siblingsReflection();
+}
+
+abstract class __ClassReflectionBase<O> extends ClassReflection<O>
+    with __ReflectionMixin {
+  __ClassReflectionBase(super.classType, super.className, [super.object]);
 }
 
 Symbol? _getSymbol(String? key) {
@@ -152,8 +157,7 @@ Ticket Ticket$fromJson(Map<String, Object?> map) =>
 Ticket Ticket$fromJsonEncoded(String jsonEncoded) =>
     Ticket$reflection.staticInstance.fromJsonEncoded(jsonEncoded);
 
-class Counter$reflection extends ClassReflection<Counter>
-    with __ReflectionMixin {
+class Counter$reflection extends __ClassReflectionBase<Counter> {
   static final Expando<Counter$reflection> _objectReflections = Expando();
 
   factory Counter$reflection([Counter? object]) {
@@ -219,19 +223,8 @@ class Counter$reflection extends ClassReflection<Counter>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Counter>> _constructors = {};
-
   @override
-  ConstructorReflection<Counter>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Counter>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Counter>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -284,96 +277,46 @@ class Counter$reflection extends ClassReflection<Counter>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Counter, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Counter, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Counter, T>? field<T>(String fieldName, [Counter? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Counter, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Counter, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Counter, T>;
-  }
-
-  FieldReflection<Counter, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Counter, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Counter, dynamic>? _fieldImpl(
-    String fieldName,
-    Counter? obj,
-  ) {
+  FieldReflection<Counter, dynamic>? fieldImpl(String fieldName, Counter? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Counter, int?>(
+        return FieldReflection<Counter, int?>.direct(
           this,
           Counter,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'value':
-        return FieldReflection<Counter, int?>(
+        return FieldReflection<Counter, int?>.direct(
           this,
           Counted,
           __TR.tInt,
           'value',
           true,
-          (o) =>
-              () => o!.value,
-          (o) =>
-              (v) => o!.value = v,
+          (o) => o.value,
+          (o, v) => o.value = v,
           obj,
           false,
         );
       case 'values':
-        return FieldReflection<Counter, List<int>>(
+        return FieldReflection<Counter, List<int>>.direct(
           this,
           Counted,
           __TR.tListInt,
           'values',
           false,
-          (o) =>
-              () => o!.values,
-          (o) =>
-              (v) => o!.values = v,
+          (o) => o.values,
+          (o, v) => o.values = v,
           obj,
           false,
         );
@@ -409,9 +352,6 @@ class Counter$reflection extends ClassReflection<Counter>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Counter, R>? method<R>(String methodName, [Counter? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -422,7 +362,7 @@ class Counter$reflection extends ClassReflection<Counter>
       null;
 }
 
-class Coupon$reflection extends ClassReflection<Coupon> with __ReflectionMixin {
+class Coupon$reflection extends __ClassReflectionBase<Coupon> {
   static final Expando<Coupon$reflection> _objectReflections = Expando();
 
   factory Coupon$reflection([Coupon? object]) {
@@ -488,19 +428,8 @@ class Coupon$reflection extends ClassReflection<Coupon> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Coupon>> _constructors = {};
-
   @override
-  ConstructorReflection<Coupon>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Coupon>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Coupon>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -544,79 +473,34 @@ class Coupon$reflection extends ClassReflection<Coupon> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Coupon, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Coupon, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Coupon, T>? field<T>(String fieldName, [Coupon? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Coupon, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Coupon, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Coupon, T>;
-  }
-
-  FieldReflection<Coupon, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Coupon, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Coupon, dynamic>? _fieldImpl(String fieldName, Coupon? obj) {
+  FieldReflection<Coupon, dynamic>? fieldImpl(String fieldName, Coupon? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'key':
-        return FieldReflection<Coupon, String>(
+        return FieldReflection<Coupon, String>.direct(
           this,
           Coupon,
           __TR.tString,
           'key',
           false,
-          (o) =>
-              () => o!.key,
-          (o) =>
-              (v) => o!.key = v,
+          (o) => o.key,
+          (o, v) => o.key = v,
           obj,
           false,
         );
       case 'uses':
-        return FieldReflection<Coupon, int>(
+        return FieldReflection<Coupon, int>.direct(
           this,
           Coupon,
           __TR.tInt,
           'uses',
           false,
-          (o) =>
-              () => o!.uses,
-          (o) =>
-              (v) => o!.uses = v,
+          (o) => o.uses,
+          (o, v) => o.uses = v,
           obj,
           false,
         );
@@ -651,9 +535,6 @@ class Coupon$reflection extends ClassReflection<Coupon> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Coupon, R>? method<R>(String methodName, [Coupon? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -663,8 +544,7 @@ class Coupon$reflection extends ClassReflection<Coupon> with __ReflectionMixin {
   StaticMethodReflection<Coupon, R>? staticMethod<R>(String methodName) => null;
 }
 
-class Invoice$reflection extends ClassReflection<Invoice>
-    with __ReflectionMixin {
+class Invoice$reflection extends __ClassReflectionBase<Invoice> {
   static final Expando<Invoice$reflection> _objectReflections = Expando();
 
   factory Invoice$reflection([Invoice? object]) {
@@ -730,19 +610,8 @@ class Invoice$reflection extends ClassReflection<Invoice>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Invoice>> _constructors = {};
-
   @override
-  ConstructorReflection<Invoice>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Invoice>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Invoice>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -807,96 +676,46 @@ class Invoice$reflection extends ClassReflection<Invoice>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Invoice, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Invoice, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Invoice, T>? field<T>(String fieldName, [Invoice? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Invoice, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Invoice, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Invoice, T>;
-  }
-
-  FieldReflection<Invoice, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Invoice, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Invoice, dynamic>? _fieldImpl(
-    String fieldName,
-    Invoice? obj,
-  ) {
+  FieldReflection<Invoice, dynamic>? fieldImpl(String fieldName, Invoice? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Invoice, int?>(
+        return FieldReflection<Invoice, int?>.direct(
           this,
           Invoice,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'number':
-        return FieldReflection<Invoice, String>(
+        return FieldReflection<Invoice, String>.direct(
           this,
           Invoice,
           __TR.tString,
           'number',
           false,
-          (o) =>
-              () => o!.number,
-          (o) =>
-              (v) => o!.number = v,
+          (o) => o.number,
+          (o, v) => o.number = v,
           obj,
           false,
         );
       case 'total':
-        return FieldReflection<Invoice, Decimal>(
+        return FieldReflection<Invoice, Decimal>.direct(
           this,
           Invoice,
           const __TR<Decimal>(Decimal),
           'total',
           false,
-          (o) =>
-              () => o!.total,
-          (o) =>
-              (v) => o!.total = v,
+          (o) => o.total,
+          (o, v) => o.total = v,
           obj,
           false,
         );
@@ -932,9 +751,6 @@ class Invoice$reflection extends ClassReflection<Invoice>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Invoice, R>? method<R>(String methodName, [Invoice? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -945,7 +761,7 @@ class Invoice$reflection extends ClassReflection<Invoice>
       null;
 }
 
-class Label$reflection extends ClassReflection<Label> with __ReflectionMixin {
+class Label$reflection extends __ClassReflectionBase<Label> {
   static final Expando<Label$reflection> _objectReflections = Expando();
 
   factory Label$reflection([Label? object]) {
@@ -1011,19 +827,8 @@ class Label$reflection extends ClassReflection<Label> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Label>> _constructors = {};
-
   @override
-  ConstructorReflection<Label>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Label>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Label>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -1076,93 +881,46 @@ class Label$reflection extends ClassReflection<Label> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Label, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Label, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Label, T>? field<T>(String fieldName, [Label? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Label, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Label, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Label, T>;
-  }
-
-  FieldReflection<Label, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Label, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Label, dynamic>? _fieldImpl(String fieldName, Label? obj) {
+  FieldReflection<Label, dynamic>? fieldImpl(String fieldName, Label? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Label, int?>(
+        return FieldReflection<Label, int?>.direct(
           this,
           Label,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'name':
-        return FieldReflection<Label, String>(
+        return FieldReflection<Label, String>.direct(
           this,
           Label,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
-          (o) =>
-              (v) => o!.name = v,
+          (o) => o.name,
+          (o, v) => o.name = v,
           obj,
           false,
         );
       case 'color':
-        return FieldReflection<Label, String?>(
+        return FieldReflection<Label, String?>.direct(
           this,
           Label,
           __TR.tString,
           'color',
           true,
-          (o) =>
-              () => o!.color,
-          (o) =>
-              (v) => o!.color = v,
+          (o) => o.color,
+          (o, v) => o.color = v,
           obj,
           false,
           const [JsonFieldAlias('colorCode')],
@@ -1199,9 +957,6 @@ class Label$reflection extends ClassReflection<Label> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Label, R>? method<R>(String methodName, [Label? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -1211,7 +966,7 @@ class Label$reflection extends ClassReflection<Label> with __ReflectionMixin {
   StaticMethodReflection<Label, R>? staticMethod<R>(String methodName) => null;
 }
 
-class Note$reflection extends ClassReflection<Note> with __ReflectionMixin {
+class Note$reflection extends __ClassReflectionBase<Note> {
   static final Expando<Note$reflection> _objectReflections = Expando();
 
   factory Note$reflection([Note? object]) {
@@ -1277,19 +1032,8 @@ class Note$reflection extends ClassReflection<Note> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Note>> _constructors = {};
-
   @override
-  ConstructorReflection<Note>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Note>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Note>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -1342,92 +1086,46 @@ class Note$reflection extends ClassReflection<Note> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Note, dynamic>> _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<Note, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Note, T>? field<T>(String fieldName, [Note? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Note, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Note, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Note, T>;
-  }
-
-  FieldReflection<Note, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Note, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Note, dynamic>? _fieldImpl(String fieldName, Note? obj) {
+  FieldReflection<Note, dynamic>? fieldImpl(String fieldName, Note? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Note, int?>(
+        return FieldReflection<Note, int?>.direct(
           this,
           Note,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'text':
-        return FieldReflection<Note, String>(
+        return FieldReflection<Note, String>.direct(
           this,
           Note,
           __TR.tString,
           'text',
           false,
-          (o) =>
-              () => o!.text,
-          (o) =>
-              (v) => o!.text = v,
+          (o) => o.text,
+          (o, v) => o.text = v,
           obj,
           false,
         );
       case 'created':
-        return FieldReflection<Note, DateTime>(
+        return FieldReflection<Note, DateTime>.direct(
           this,
           Note,
           const __TR<DateTime>(DateTime),
           'created',
           false,
-          (o) =>
-              () => o!.created,
-          (o) =>
-              (v) => o!.created = v,
+          (o) => o.created,
+          (o, v) => o.created = v,
           obj,
           false,
         );
@@ -1460,8 +1158,6 @@ class Note$reflection extends ClassReflection<Note> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Note, R>? method<R>(String methodName, [Note? obj]) => null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -1471,8 +1167,7 @@ class Note$reflection extends ClassReflection<Note> with __ReflectionMixin {
   StaticMethodReflection<Note, R>? staticMethod<R>(String methodName) => null;
 }
 
-class Profile$reflection extends ClassReflection<Profile>
-    with __ReflectionMixin {
+class Profile$reflection extends __ClassReflectionBase<Profile> {
   static final Expando<Profile$reflection> _objectReflections = Expando();
 
   factory Profile$reflection([Profile? object]) {
@@ -1538,19 +1233,8 @@ class Profile$reflection extends ClassReflection<Profile>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Profile>> _constructors = {};
-
   @override
-  ConstructorReflection<Profile>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Profile>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Profile>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -1599,138 +1283,82 @@ class Profile$reflection extends ClassReflection<Profile>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Profile, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Profile, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Profile, T>? field<T>(String fieldName, [Profile? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Profile, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Profile, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Profile, T>;
-  }
-
-  FieldReflection<Profile, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Profile, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Profile, dynamic>? _fieldImpl(
-    String fieldName,
-    Profile? obj,
-  ) {
+  FieldReflection<Profile, dynamic>? fieldImpl(String fieldName, Profile? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Profile, int?>(
+        return FieldReflection<Profile, int?>.direct(
           this,
           Profile,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'name':
-        return FieldReflection<Profile, String>(
+        return FieldReflection<Profile, String>.direct(
           this,
           Profile,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
-          (o) =>
-              (v) => o!.name = v,
+          (o) => o.name,
+          (o, v) => o.name = v,
           obj,
           false,
         );
       case 'bio':
-        return FieldReflection<Profile, String?>(
+        return FieldReflection<Profile, String?>.direct(
           this,
           Profile,
           __TR.tString,
           'bio',
           true,
-          (o) =>
-              () => o!.bio,
-          (o) =>
-              (v) => o!.bio = v,
+          (o) => o.bio,
+          (o, v) => o.bio = v,
           obj,
           false,
         );
       case 'verified':
-        return FieldReflection<Profile, bool>(
+        return FieldReflection<Profile, bool>.direct(
           this,
           Profile,
           __TR.tBool,
           'verified',
           false,
-          (o) =>
-              () => o!.verified,
-          (o) =>
-              (v) => o!.verified = v,
+          (o) => o.verified,
+          (o, v) => o.verified = v,
           obj,
           false,
         );
       case 'lastseen':
-        return FieldReflection<Profile, DateTime?>(
+        return FieldReflection<Profile, DateTime?>.direct(
           this,
           Profile,
           const __TR<DateTime>(DateTime),
           'lastSeen',
           true,
-          (o) =>
-              () => o!.lastSeen,
-          (o) =>
-              (v) => o!.lastSeen = v,
+          (o) => o.lastSeen,
+          (o, v) => o.lastSeen = v,
           obj,
           false,
         );
       case 'balance':
-        return FieldReflection<Profile, Decimal?>(
+        return FieldReflection<Profile, Decimal?>.direct(
           this,
           Profile,
           const __TR<Decimal>(Decimal),
           'balance',
           true,
-          (o) =>
-              () => o!.balance,
-          (o) =>
-              (v) => o!.balance = v,
+          (o) => o.balance,
+          (o, v) => o.balance = v,
           obj,
           false,
         );
@@ -1769,9 +1397,6 @@ class Profile$reflection extends ClassReflection<Profile>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Profile, R>? method<R>(String methodName, [Profile? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -1782,8 +1407,7 @@ class Profile$reflection extends ClassReflection<Profile>
       null;
 }
 
-class Project$reflection extends ClassReflection<Project>
-    with __ReflectionMixin {
+class Project$reflection extends __ClassReflectionBase<Project> {
   static final Expando<Project$reflection> _objectReflections = Expando();
 
   factory Project$reflection([Project? object]) {
@@ -1849,19 +1473,8 @@ class Project$reflection extends ClassReflection<Project>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Project>> _constructors = {};
-
   @override
-  ConstructorReflection<Project>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Project>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Project>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -1960,87 +1573,39 @@ class Project$reflection extends ClassReflection<Project>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Project, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Project, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Project, T>? field<T>(String fieldName, [Project? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Project, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Project, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Project, T>;
-  }
-
-  FieldReflection<Project, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Project, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Project, dynamic>? _fieldImpl(
-    String fieldName,
-    Project? obj,
-  ) {
+  FieldReflection<Project, dynamic>? fieldImpl(String fieldName, Project? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Project, int?>(
+        return FieldReflection<Project, int?>.direct(
           this,
           Project,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'name':
-        return FieldReflection<Project, String>(
+        return FieldReflection<Project, String>.direct(
           this,
           Project,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
-          (o) =>
-              (v) => o!.name = v,
+          (o) => o.name,
+          (o, v) => o.name = v,
           obj,
           false,
         );
       case 'mainstep':
-        return FieldReflection<Project, EntityReference<TaskStep>>(
+        return FieldReflection<Project, EntityReference<TaskStep>>.direct(
           this,
           Project,
           const __TR<EntityReference<TaskStep>>(EntityReference, <__TR>[
@@ -2048,15 +1613,13 @@ class Project$reflection extends ClassReflection<Project>
           ]),
           'mainStep',
           false,
-          (o) =>
-              () => o!.mainStep,
-          (o) =>
-              (v) => o!.mainStep = v,
+          (o) => o.mainStep,
+          (o, v) => o.mainStep = v,
           obj,
           false,
         );
       case 'reviewstep':
-        return FieldReflection<Project, EntityReference<TaskStep>?>(
+        return FieldReflection<Project, EntityReference<TaskStep>?>.direct(
           this,
           Project,
           const __TR<EntityReference<TaskStep>>(EntityReference, <__TR>[
@@ -2064,15 +1627,13 @@ class Project$reflection extends ClassReflection<Project>
           ]),
           'reviewStep',
           true,
-          (o) =>
-              () => o!.reviewStep,
-          (o) =>
-              (v) => o!.reviewStep = v,
+          (o) => o.reviewStep,
+          (o, v) => o.reviewStep = v,
           obj,
           false,
         );
       case 'steps':
-        return FieldReflection<Project, EntityReferenceList<TaskStep>>(
+        return FieldReflection<Project, EntityReferenceList<TaskStep>>.direct(
           this,
           Project,
           const __TR<EntityReferenceList<TaskStep>>(EntityReferenceList, <__TR>[
@@ -2080,66 +1641,56 @@ class Project$reflection extends ClassReflection<Project>
           ]),
           'steps',
           false,
-          (o) =>
-              () => o!.steps,
-          (o) =>
-              (v) => o!.steps = v,
+          (o) => o.steps,
+          (o, v) => o.steps = v,
           obj,
           false,
         );
       case 'budget':
-        return FieldReflection<Project, Decimal?>(
+        return FieldReflection<Project, Decimal?>.direct(
           this,
           Project,
           const __TR<Decimal>(Decimal),
           'budget',
           true,
-          (o) =>
-              () => o!.budget,
-          (o) =>
-              (v) => o!.budget = v,
+          (o) => o.budget,
+          (o, v) => o.budget = v,
           obj,
           false,
         );
       case 'active':
-        return FieldReflection<Project, bool>(
+        return FieldReflection<Project, bool>.direct(
           this,
           Project,
           __TR.tBool,
           'active',
           false,
-          (o) =>
-              () => o!.active,
-          (o) =>
-              (v) => o!.active = v,
+          (o) => o.active,
+          (o, v) => o.active = v,
           obj,
           false,
         );
       case 'starttime':
-        return FieldReflection<Project, Time?>(
+        return FieldReflection<Project, Time?>.direct(
           this,
           Project,
           const __TR<Time>(Time),
           'startTime',
           true,
-          (o) =>
-              () => o!.startTime,
-          (o) =>
-              (v) => o!.startTime = v,
+          (o) => o.startTime,
+          (o, v) => o.startTime = v,
           obj,
           false,
         );
       case 'createdat':
-        return FieldReflection<Project, DateTime?>(
+        return FieldReflection<Project, DateTime?>.direct(
           this,
           Project,
           const __TR<DateTime>(DateTime),
           'createdAt',
           true,
-          (o) =>
-              () => o!.createdAt,
-          (o) =>
-              (v) => o!.createdAt = v,
+          (o) => o.createdAt,
+          (o, v) => o.createdAt = v,
           obj,
           false,
         );
@@ -2181,9 +1732,6 @@ class Project$reflection extends ClassReflection<Project>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Project, R>? method<R>(String methodName, [Project? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -2194,7 +1742,7 @@ class Project$reflection extends ClassReflection<Project>
       null;
 }
 
-class Seat$reflection extends ClassReflection<Seat> with __ReflectionMixin {
+class Seat$reflection extends __ClassReflectionBase<Seat> {
   static final Expando<Seat$reflection> _objectReflections = Expando();
 
   factory Seat$reflection([Seat? object]) {
@@ -2260,19 +1808,8 @@ class Seat$reflection extends ClassReflection<Seat> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Seat>> _constructors = {};
-
   @override
-  ConstructorReflection<Seat>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Seat>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Seat>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -2317,78 +1854,34 @@ class Seat$reflection extends ClassReflection<Seat> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Seat, dynamic>> _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<Seat, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Seat, T>? field<T>(String fieldName, [Seat? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Seat, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Seat, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Seat, T>;
-  }
-
-  FieldReflection<Seat, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Seat, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Seat, dynamic>? _fieldImpl(String fieldName, Seat? obj) {
+  FieldReflection<Seat, dynamic>? fieldImpl(String fieldName, Seat? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'number':
-        return FieldReflection<Seat, int>(
+        return FieldReflection<Seat, int>.direct(
           this,
           Seat,
           __TR.tInt,
           'number',
           false,
-          (o) =>
-              () => o!.number,
-          (o) =>
-              (v) => o!.number = v,
+          (o) => o.number,
+          (o, v) => o.number = v,
           obj,
           false,
         );
       case 'label':
-        return FieldReflection<Seat, String>(
+        return FieldReflection<Seat, String>.direct(
           this,
           Seat,
           __TR.tString,
           'label',
           false,
-          (o) =>
-              () => o!.label,
-          (o) =>
-              (v) => o!.label = v,
+          (o) => o.label,
+          (o, v) => o.label = v,
           obj,
           false,
         );
@@ -2420,8 +1913,6 @@ class Seat$reflection extends ClassReflection<Seat> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Seat, R>? method<R>(String methodName, [Seat? obj]) => null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -2431,8 +1922,7 @@ class Seat$reflection extends ClassReflection<Seat> with __ReflectionMixin {
   StaticMethodReflection<Seat, R>? staticMethod<R>(String methodName) => null;
 }
 
-class Settings$reflection extends ClassReflection<Settings>
-    with __ReflectionMixin {
+class Settings$reflection extends __ClassReflectionBase<Settings> {
   static final Expando<Settings$reflection> _objectReflections = Expando();
 
   factory Settings$reflection([Settings? object]) {
@@ -2499,19 +1989,8 @@ class Settings$reflection extends ClassReflection<Settings>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Settings>> _constructors = {};
-
   @override
-  ConstructorReflection<Settings>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Settings>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Settings>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -2571,49 +2050,8 @@ class Settings$reflection extends ClassReflection<Settings>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Settings, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Settings, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Settings, T>? field<T>(String fieldName, [Settings? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Settings, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Settings, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Settings, T>;
-  }
-
-  FieldReflection<Settings, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Settings, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Settings, dynamic>? _fieldImpl(
+  FieldReflection<Settings, dynamic>? fieldImpl(
     String fieldName,
     Settings? obj,
   ) {
@@ -2623,72 +2061,62 @@ class Settings$reflection extends ClassReflection<Settings>
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Settings, int?>(
+        return FieldReflection<Settings, int?>.direct(
           this,
           Settings,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'tags':
-        return FieldReflection<Settings, List<String>>(
+        return FieldReflection<Settings, List<String>>.direct(
           this,
           Settings,
           __TR.tListString,
           'tags',
           false,
-          (o) =>
-              () => o!.tags,
-          (o) =>
-              (v) => o!.tags = v,
+          (o) => o.tags,
+          (o, v) => o.tags = v,
           obj,
           false,
         );
       case 'ranks':
-        return FieldReflection<Settings, List<int>?>(
+        return FieldReflection<Settings, List<int>?>.direct(
           this,
           Settings,
           __TR.tListInt,
           'ranks',
           true,
-          (o) =>
-              () => o!.ranks,
-          (o) =>
-              (v) => o!.ranks = v,
+          (o) => o.ranks,
+          (o, v) => o.ranks = v,
           obj,
           false,
         );
       case 'meta':
-        return FieldReflection<Settings, Map<String, dynamic>?>(
+        return FieldReflection<Settings, Map<String, dynamic>?>.direct(
           this,
           Settings,
           __TR.tMapStringDynamic,
           'meta',
           true,
-          (o) =>
-              () => o!.meta,
-          (o) =>
-              (v) => o!.meta = v,
+          (o) => o.meta,
+          (o, v) => o.meta = v,
           obj,
           false,
         );
       case 'flags':
-        return FieldReflection<Settings, Set<String>?>(
+        return FieldReflection<Settings, Set<String>?>.direct(
           this,
           Settings,
           __TR.tSetString,
           'flags',
           true,
-          (o) =>
-              () => o!.flags,
-          (o) =>
-              (v) => o!.flags = v,
+          (o) => o.flags,
+          (o, v) => o.flags = v,
           obj,
           false,
         );
@@ -2726,11 +2154,6 @@ class Settings$reflection extends ClassReflection<Settings>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Settings, R>? method<R>(
-    String methodName, [
-    Settings? obj,
-  ]) => null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -2741,7 +2164,7 @@ class Settings$reflection extends ClassReflection<Settings>
       null;
 }
 
-class Tag$reflection extends ClassReflection<Tag> with __ReflectionMixin {
+class Tag$reflection extends __ClassReflectionBase<Tag> {
   static final Expando<Tag$reflection> _objectReflections = Expando();
 
   factory Tag$reflection([Tag? object]) {
@@ -2807,19 +2230,8 @@ class Tag$reflection extends ClassReflection<Tag> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Tag>> _constructors = {};
-
   @override
-  ConstructorReflection<Tag>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Tag>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Tag>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -2864,78 +2276,34 @@ class Tag$reflection extends ClassReflection<Tag> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Tag, dynamic>> _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<Tag, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Tag, T>? field<T>(String fieldName, [Tag? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Tag, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Tag, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Tag, T>;
-  }
-
-  FieldReflection<Tag, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Tag, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Tag, dynamic>? _fieldImpl(String fieldName, Tag? obj) {
+  FieldReflection<Tag, dynamic>? fieldImpl(String fieldName, Tag? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'name':
-        return FieldReflection<Tag, String>(
+        return FieldReflection<Tag, String>.direct(
           this,
           Tag,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
-          (o) =>
-              (v) => o!.name = v,
+          (o) => o.name,
+          (o, v) => o.name = v,
           obj,
           false,
         );
       case 'color':
-        return FieldReflection<Tag, String>(
+        return FieldReflection<Tag, String>.direct(
           this,
           Tag,
           __TR.tString,
           'color',
           false,
-          (o) =>
-              () => o!.color,
-          (o) =>
-              (v) => o!.color = v,
+          (o) => o.color,
+          (o, v) => o.color = v,
           obj,
           false,
         );
@@ -2967,8 +2335,6 @@ class Tag$reflection extends ClassReflection<Tag> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Tag, R>? method<R>(String methodName, [Tag? obj]) => null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -2978,7 +2344,7 @@ class Tag$reflection extends ClassReflection<Tag> with __ReflectionMixin {
   StaticMethodReflection<Tag, R>? staticMethod<R>(String methodName) => null;
 }
 
-class Task$reflection extends ClassReflection<Task> with __ReflectionMixin {
+class Task$reflection extends __ClassReflectionBase<Task> {
   static final Expando<Task$reflection> _objectReflections = Expando();
 
   factory Task$reflection([Task? object]) {
@@ -3044,19 +2410,8 @@ class Task$reflection extends ClassReflection<Task> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Task>> _constructors = {};
-
   @override
-  ConstructorReflection<Task>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Task>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Task>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -3125,134 +2480,82 @@ class Task$reflection extends ClassReflection<Task> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Task, dynamic>> _fieldsNoObject = {};
-
-  final Map<String, FieldReflection<Task, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Task, T>? field<T>(String fieldName, [Task? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Task, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Task, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Task, T>;
-  }
-
-  FieldReflection<Task, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Task, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Task, dynamic>? _fieldImpl(String fieldName, Task? obj) {
+  FieldReflection<Task, dynamic>? fieldImpl(String fieldName, Task? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Task, int?>(
+        return FieldReflection<Task, int?>.direct(
           this,
           Task,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'title':
-        return FieldReflection<Task, String>(
+        return FieldReflection<Task, String>.direct(
           this,
           Task,
           __TR.tString,
           'title',
           false,
-          (o) =>
-              () => o!.title,
-          (o) =>
-              (v) => o!.title = v,
+          (o) => o.title,
+          (o, v) => o.title = v,
           obj,
           false,
         );
       case 'state':
-        return FieldReflection<Task, TaskState>(
+        return FieldReflection<Task, TaskState>.direct(
           this,
           Task,
           const __TR<TaskState>(TaskState),
           'state',
           false,
-          (o) =>
-              () => o!.state,
-          (o) =>
-              (v) => o!.state = v,
+          (o) => o.state,
+          (o, v) => o.state = v,
           obj,
           false,
         );
       case 'due':
-        return FieldReflection<Task, DateTime>(
+        return FieldReflection<Task, DateTime>.direct(
           this,
           Task,
           const __TR<DateTime>(DateTime),
           'due',
           false,
-          (o) =>
-              () => o!.due,
-          (o) =>
-              (v) => o!.due = v,
+          (o) => o.due,
+          (o, v) => o.due = v,
           obj,
           false,
         );
       case 'score':
-        return FieldReflection<Task, double>(
+        return FieldReflection<Task, double>.direct(
           this,
           Task,
           __TR.tDouble,
           'score',
           false,
-          (o) =>
-              () => o!.score,
-          (o) =>
-              (v) => o!.score = v,
+          (o) => o.score,
+          (o, v) => o.score = v,
           obj,
           false,
         );
       case 'steps':
-        return FieldReflection<Task, List<TaskStep>>(
+        return FieldReflection<Task, List<TaskStep>>.direct(
           this,
           Task,
           const __TR<List<TaskStep>>(List, <__TR>[__TR<TaskStep>(TaskStep)]),
           'steps',
           false,
-          (o) =>
-              () => o!.steps,
-          (o) =>
-              (v) => o!.steps = v,
+          (o) => o.steps,
+          (o, v) => o.steps = v,
           obj,
           false,
         );
@@ -3288,8 +2591,6 @@ class Task$reflection extends ClassReflection<Task> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Task, R>? method<R>(String methodName, [Task? obj]) => null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -3377,8 +2678,7 @@ class TaskState$reflection extends EnumReflection<TaskState>
   List<String> get fieldsNames => _fieldsNames;
 }
 
-class TaskStep$reflection extends ClassReflection<TaskStep>
-    with __ReflectionMixin {
+class TaskStep$reflection extends __ClassReflectionBase<TaskStep> {
   static final Expando<TaskStep$reflection> _objectReflections = Expando();
 
   factory TaskStep$reflection([TaskStep? object]) {
@@ -3445,19 +2745,8 @@ class TaskStep$reflection extends ClassReflection<TaskStep>
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<TaskStep>> _constructors = {};
-
   @override
-  ConstructorReflection<TaskStep>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<TaskStep>? _constructorImpl(String constructorName) {
+  ConstructorReflection<TaskStep>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -3500,49 +2789,8 @@ class TaskStep$reflection extends ClassReflection<TaskStep>
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<TaskStep, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<TaskStep, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<TaskStep, T>? field<T>(String fieldName, [TaskStep? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<TaskStep, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<TaskStep, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<TaskStep, T>;
-  }
-
-  FieldReflection<TaskStep, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<TaskStep, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<TaskStep, dynamic>? _fieldImpl(
+  FieldReflection<TaskStep, dynamic>? fieldImpl(
     String fieldName,
     TaskStep? obj,
   ) {
@@ -3552,30 +2800,26 @@ class TaskStep$reflection extends ClassReflection<TaskStep>
 
     switch (lc) {
       case 'id':
-        return FieldReflection<TaskStep, int?>(
+        return FieldReflection<TaskStep, int?>.direct(
           this,
           TaskStep,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'name':
-        return FieldReflection<TaskStep, String>(
+        return FieldReflection<TaskStep, String>.direct(
           this,
           TaskStep,
           __TR.tString,
           'name',
           false,
-          (o) =>
-              () => o!.name,
-          (o) =>
-              (v) => o!.name = v,
+          (o) => o.name,
+          (o, v) => o.name = v,
           obj,
           false,
         );
@@ -3610,11 +2854,6 @@ class TaskStep$reflection extends ClassReflection<TaskStep>
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<TaskStep, R>? method<R>(
-    String methodName, [
-    TaskStep? obj,
-  ]) => null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override
@@ -3625,7 +2864,7 @@ class TaskStep$reflection extends ClassReflection<TaskStep>
       null;
 }
 
-class Ticket$reflection extends ClassReflection<Ticket> with __ReflectionMixin {
+class Ticket$reflection extends __ClassReflectionBase<Ticket> {
   static final Expando<Ticket$reflection> _objectReflections = Expando();
 
   factory Ticket$reflection([Ticket? object]) {
@@ -3691,19 +2930,8 @@ class Ticket$reflection extends ClassReflection<Ticket> with __ReflectionMixin {
   @override
   List<String> get constructorsNames => _constructorsNames;
 
-  static final Map<String, ConstructorReflection<Ticket>> _constructors = {};
-
   @override
-  ConstructorReflection<Ticket>? constructor(String constructorName) {
-    var c = _constructors[constructorName];
-    if (c != null) return c;
-    c = _constructorImpl(constructorName);
-    if (c == null) return null;
-    _constructors[constructorName] = c;
-    return c;
-  }
-
-  ConstructorReflection<Ticket>? _constructorImpl(String constructorName) {
+  ConstructorReflection<Ticket>? constructorImpl(String constructorName) {
     var lc = constructorName.trim().toLowerCase();
 
     switch (lc) {
@@ -3746,79 +2974,34 @@ class Ticket$reflection extends ClassReflection<Ticket> with __ReflectionMixin {
   @override
   List<String> get fieldsNames => _fieldsNames;
 
-  static final Map<String, FieldReflection<Ticket, dynamic>> _fieldsNoObject =
-      {};
-
-  final Map<String, FieldReflection<Ticket, dynamic>> _fieldsObject = {};
-
   @override
-  FieldReflection<Ticket, T>? field<T>(String fieldName, [Ticket? obj]) {
-    if (obj == null) {
-      if (object != null) {
-        return _fieldObjectImpl<T>(fieldName);
-      } else {
-        return _fieldNoObjectImpl<T>(fieldName);
-      }
-    } else if (identical(obj, object)) {
-      return _fieldObjectImpl<T>(fieldName);
-    }
-    return _fieldNoObjectImpl<T>(fieldName)?.withObject(obj);
-  }
-
-  FieldReflection<Ticket, T>? _fieldNoObjectImpl<T>(String fieldName) {
-    final f = _fieldsNoObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Ticket, T>;
-    }
-    final f2 = _fieldImpl(fieldName, null);
-    if (f2 == null) return null;
-    _fieldsNoObject[fieldName] = f2;
-    return f2 as FieldReflection<Ticket, T>;
-  }
-
-  FieldReflection<Ticket, T>? _fieldObjectImpl<T>(String fieldName) {
-    final f = _fieldsObject[fieldName];
-    if (f != null) {
-      return f as FieldReflection<Ticket, T>;
-    }
-    var f2 = _fieldNoObjectImpl<T>(fieldName);
-    if (f2 == null) return null;
-    f2 = f2.withObject(object!);
-    _fieldsObject[fieldName] = f2;
-    return f2;
-  }
-
-  FieldReflection<Ticket, dynamic>? _fieldImpl(String fieldName, Ticket? obj) {
+  FieldReflection<Ticket, dynamic>? fieldImpl(String fieldName, Ticket? obj) {
     obj ??= object;
 
     var lc = fieldName.trim().toLowerCase();
 
     switch (lc) {
       case 'id':
-        return FieldReflection<Ticket, int?>(
+        return FieldReflection<Ticket, int?>.direct(
           this,
           Ticket,
           __TR.tInt,
           'id',
           true,
-          (o) =>
-              () => o!.id,
-          (o) =>
-              (v) => o!.id = v,
+          (o) => o.id,
+          (o, v) => o.id = v,
           obj,
           false,
         );
       case 'title':
-        return FieldReflection<Ticket, String>(
+        return FieldReflection<Ticket, String>.direct(
           this,
           Ticket,
           __TR.tString,
           'title',
           false,
-          (o) =>
-              () => o!.title,
-          (o) =>
-              (v) => o!.title = v,
+          (o) => o.title,
+          (o, v) => o.title = v,
           obj,
           false,
         );
@@ -3853,9 +3036,6 @@ class Ticket$reflection extends ClassReflection<Ticket> with __ReflectionMixin {
   @override
   List<String> get methodsNames => _methodsNames;
 
-  @override
-  MethodReflection<Ticket, R>? method<R>(String methodName, [Ticket? obj]) =>
-      null;
   static const List<String> _staticMethodsNames = const <String>[];
 
   @override

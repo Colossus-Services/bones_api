@@ -56,7 +56,7 @@ typedef APILogger = void Function(
 /// Bones API Library class.
 class BonesAPI {
   // ignore: constant_identifier_names
-  static const String VERSION = '1.43.0';
+  static const String VERSION = '1.44.0';
 
   static bool _boot = false;
 
@@ -235,6 +235,25 @@ abstract class APIRoot with Initializable, Closable {
 
   /// The logger of this [APIRoot] instance. See [APILogger].
   APILogger? logger;
+
+  /// The [apiConfig] key of [refuseSensitiveQueryParameters].
+  static const String refuseSensitiveQueryParametersConfigKey =
+      'refuse_sensitive_query_parameters';
+
+  /// If `true`, an HTTP request with a sensitive parameter
+  /// ([APIRouteHandler.isSensitiveParameter], e.g. [APISensitive]) in its URL
+  /// query string is refused (`400`), before the route is called. If `false`
+  /// (the default) it's only logged as a warning.
+  ///
+  /// From the [apiConfig] key `refuse_sensitive_query_parameters`. Set it once
+  /// no client still sends them by `GET` (e.g. an app built with an older
+  /// proxy, in a browser cache).
+  bool get refuseSensitiveQueryParameters =>
+      TypeParser.parseBool(
+        apiConfig.get(refuseSensitiveQueryParametersConfigKey),
+        false,
+      ) ??
+      false;
 
   APIRoot(
     this.name,
@@ -1406,22 +1425,41 @@ class APIRootInfo {
 }
 
 /// Marks a route's parameter as sensitive (e.g. a card number, a password or
-/// a token): its value is never logged ([APIRequest.toString] shows
-/// `<sensitive>`), and receiving it in the URL query string (kept in access
-/// logs) logs a warning. See [APIRouteHandler.sensitiveParameters].
+/// a token), or a whole route (its method): all its parameters are sensitive.
+///
+/// - The value is never logged ([APIRequest.toString] shows `<sensitive>`).
+/// - The [APIModuleProxy] clients send the call by `POST`: a value in a `GET`
+///   URL is kept in access logs. They also mask it in their errors
+///   ([APIModuleProxyCallerResponseError.parameters]).
+/// - Receiving it in the URL query string logs a warning, or is refused
+///   ([APIRoot.refuseSensitiveQueryParameters]).
+///
+/// See [APIRouteHandler.sensitiveParameters].
 ///
 /// ```dart
 /// Future<APIResponse<Card>> register(
 ///   int customerId,
 ///   @APISensitive() String cardNumber,
 /// ) async { ... }
+///
+/// @APISensitive()
+/// Future<APIResponse<User>> changePassword(
+///   String current,
+///   String password,
+/// ) async { ... }
 /// ```
 ///
-/// The module's reflection must be regenerated (`build_runner`) after
-/// adding it. For a route added without reflection, see
-/// [APIRouteConfig.sensitiveParameters].
-@Target({TargetKind.parameter})
+/// The module's reflection, and its proxies, must be regenerated
+/// (`build_runner`) after adding it. A route with a sensitive parameter must
+/// accept `POST` (e.g. not registered with [APIRouteBuilder.getFrom]) to be
+/// called by a proxy. For a route added without reflection, see
+/// [APIRouteConfig.sensitiveParameters] and [APIRouteConfig.sensitive].
+@Target({TargetKind.parameter, TargetKind.method})
 class APISensitive {
+  /// The name of this annotation in a proxy's [ClassProxyMethodInfo] (not
+  /// `'$APISensitive'`: a type's name can be minified in a compiled app).
+  static const String annotationName = 'APISensitive';
+
   const APISensitive();
 
   @override
@@ -1445,10 +1483,16 @@ class APIRouteConfig {
   /// [APIRouteHandler.sensitiveParameters].
   final Set<String> sensitiveParameters;
 
+  /// If `true` the whole route is sensitive: all its parameters are, also
+  /// the ones it doesn't declare. As an [APISensitive] in the route's method,
+  /// which also sets it.
+  final bool sensitive;
+
   const APIRouteConfig({
     this.log = true,
     this.slowCall = false,
     this.sensitiveParameters = const <String>{},
+    this.sensitive = false,
   });
 
   /// This config with [sensitiveParameters] also having [names].
@@ -1458,12 +1502,25 @@ class APIRouteConfig {
       log: log,
       slowCall: slowCall,
       sensitiveParameters: {...sensitiveParameters, ...names},
+      sensitive: sensitive,
+    );
+  }
+
+  /// This config with [sensitive] `true`.
+  APIRouteConfig asSensitive() {
+    if (sensitive) return this;
+    return APIRouteConfig(
+      log: log,
+      slowCall: slowCall,
+      sensitiveParameters: sensitiveParameters,
+      sensitive: true,
     );
   }
 
   @override
   String toString() {
     return 'APIRouteConfig{log: $log, slowCall: $slowCall'
+        '${sensitive ? ', sensitive: true' : ''}'
         '${sensitiveParameters.isNotEmpty ? ', sensitiveParameters: $sensitiveParameters' : ''}}';
   }
 }
@@ -1524,8 +1581,18 @@ abstract class APIRouteHandler<T> {
   int get sensitiveParametersPendingChecksCount =>
       _sensitiveParametersPendingChecksCount;
 
+  /// If the whole route is sensitive ([APIRouteConfig.sensitive], or an
+  /// [APISensitive] in its method): any parameter it receives is.
+  bool get isSensitive => config.sensitive;
+
+  /// If the parameter [name] (ignoring case) is sensitive in this route:
+  /// one of [sensitiveParameters], or any if the route [isSensitive].
+  bool isSensitiveParameter(String name) =>
+      isSensitive || sensitiveParameters.contains(name.toLowerCase());
+
   /// The names (lowercase: matched ignoring case, as the parameters are
   /// read) of this route's sensitive parameters:
+  /// - all the declared ones, if the route [isSensitive];
   /// - [APIRouteConfig.sensitiveParameters] (with the [APISensitive]
   ///   parameters of a reflected route's method);
   /// - a parameter whose type is an entity with encrypted fields
@@ -1573,6 +1640,15 @@ abstract class APIRouteHandler<T> {
     return resolved;
   }
 
+  /// The types of a route method's parameters given by the request itself,
+  /// not received from the client by name. Used by
+  /// [_resolveSensitiveParameters].
+  static const Set<Type> _requestParametersTypes = {
+    APIRequest,
+    APICredential,
+    APIAuthentication,
+  };
+
   Set<String> _resolveSensitiveParameters() {
     var names = <String>{
       for (var p in config.sensitiveParameters) p.toLowerCase(),
@@ -1581,10 +1657,18 @@ abstract class APIRouteHandler<T> {
     var parameters = this.parameters;
     if (parameters != null) {
       for (var e in parameters.entries) {
+        var nameLC = e.key.toLowerCase();
+
+        if (isSensitive) {
+          // Not the ones that aren't received from the client:
+          if (!_requestParametersTypes.contains(e.value.type)) {
+            names.add(nameLC);
+          }
+          continue;
+        }
+
         var entityType = e.value.entityType;
         if (entityType == null) continue;
-
-        var nameLC = e.key.toLowerCase();
 
         var encrypted = _entityHasEncryptedFields(entityType);
         if (encrypted == null) {
@@ -1619,26 +1703,41 @@ abstract class APIRouteHandler<T> {
   }
 
   /// The sensitive parameters (lowercase) already warned about by
-  /// [_warnSensitiveQueryParameters]: once per route and parameter, not per
+  /// [_checkSensitiveQueryParameters]: once per route and parameter, not per
   /// request.
   final Set<String> _sensitiveQueryParametersWarnedCache = <String>{};
 
-  /// Logs a warning (once per parameter) when a [sensitiveParameters] is
-  /// received in the URL query string of an HTTP request: a URL is kept in
-  /// access logs (servers, proxies, load balancers), where it can't be
-  /// masked. Never with the value. A request built in code (no
-  /// [APIRequest.originalRequest]) has its parameters in a built URI: not
-  /// checked. Called by [call].
-  void _warnSensitiveQueryParameters(APIRequest request) {
-    if (request.originalRequest == null) return;
+  /// The most names kept in [_sensitiveQueryParametersWarnedCache]: in a
+  /// sensitive route ([isSensitive]) any name sent by a client is sensitive,
+  /// and shouldn't grow it (or the log) forever.
+  static const int _sensitiveQueryParametersWarnedCacheLimit = 100;
 
-    var sensitive = sensitiveParameters;
-    if (sensitive.isEmpty) return;
+  /// Logs a warning (once per parameter) when a sensitive parameter
+  /// ([isSensitiveParameter]) is received in the URL query string of an HTTP
+  /// request: a URL is kept in access logs (servers, proxies, load
+  /// balancers), where it can't be masked. Never with the value.
+  ///
+  /// Returns the `400` response if it should be refused
+  /// ([APIRoot.refuseSensitiveQueryParameters]), otherwise `null`.
+  ///
+  /// A request built in code (no [APIRequest.originalRequest]) has its
+  /// parameters in a built URI: not checked. Called by [call].
+  APIResponse<T>? _checkSensitiveQueryParameters(APIRequest request) {
+    if (request.originalRequest == null) return null;
+    if (!isSensitive && sensitiveParameters.isEmpty) return null;
+
+    List<String>? received;
 
     for (var name in request.requestedUri.queryParameters.keys) {
-      var nameLC = name.toLowerCase();
-      if (!sensitive.contains(nameLC)) continue;
-      if (!_sensitiveQueryParametersWarnedCache.add(nameLC)) continue;
+      if (!isSensitiveParameter(name)) continue;
+
+      (received ??= []).add(name);
+
+      var warned = _sensitiveQueryParametersWarnedCache;
+      if (warned.length >= _sensitiveQueryParametersWarnedCacheLimit ||
+          !warned.add(name.toLowerCase())) {
+        continue;
+      }
 
       _log.warning(
         "Sensitive parameter `$name` of route `${module.name}.$routeName` "
@@ -1646,6 +1745,23 @@ abstract class APIRouteHandler<T> {
         "(a URL is kept in access logs).",
       );
     }
+
+    if (received == null || !module.apiRoot.refuseSensitiveQueryParameters) {
+      return null;
+    }
+
+    // Only the names the route knows: another one (in a sensitive route) is
+    // the client's text, not to be echoed in a response.
+    var known = received
+        .where((name) => sensitiveParameters.contains(name.toLowerCase()))
+        .toList();
+
+    return APIResponse<T>.badRequest(
+      error:
+          'Sensitive parameters in the URL query string'
+          '${known.isNotEmpty ? ': ${known.join(', ')}' : ''}. '
+          'Send them in the request body.',
+    );
   }
 
   EntityResolutionRules? _entityResolutionRules;
@@ -1751,7 +1867,8 @@ abstract class APIRouteHandler<T> {
   FutureOr<APIResponse<T>> call(APIRequest request) {
     request._routeHandler = this;
 
-    _warnSensitiveQueryParameters(request);
+    var sensitiveQueryRefusal = _checkSensitiveQueryParameters(request);
+    if (sensitiveQueryRefusal != null) return sensitiveQueryRefusal;
 
     if (!checkRules(request)) {
       _log.warning(
@@ -1953,6 +2070,7 @@ class APIRouteInfo {
       if (method != null) 'method': method!.name,
       if (parameters != null && parameters!.isNotEmpty)
         'parameters': parametersAsJson,
+      if (routeHandler.isSensitive) 'sensitive': true,
       if (sensitiveParameters.isNotEmpty)
         'sensitiveParameters': sensitiveParameters,
       'uri': uriAsJson,
@@ -3130,14 +3248,13 @@ class APIRequest extends APIMetricSet with APIPayload {
     return Json.standardJsonMaskField(nameLC);
   }
 
-  /// If the parameter [name] is sensitive (its value never logged): one of
-  /// the [routeHandler]'s [APIRouteHandler.sensitiveParameters] (e.g.
+  /// If the parameter [name] is sensitive (its value never logged): in the
+  /// [routeHandler] ([APIRouteHandler.isSensitiveParameter], e.g.
   /// [APISensitive]), or [isSensitiveName] (also before the route is
   /// resolved).
   bool isSensitiveParameter(String name) {
     if (isSensitiveName(name)) return true;
-    return _routeHandler?.sensitiveParameters.contains(name.toLowerCase()) ??
-        false;
+    return _routeHandler?.isSensitiveParameter(name) ?? false;
   }
 
   /// The [parameters] in [toString]: only their names, or, with

@@ -1,3 +1,45 @@
+## 1.44.0
+
+**Sensitive values kept out of URLs.** An `APIModuleProxy` client sent a call
+with only primitive values by `GET`, also the `@APISensitive()` ones: a URL is
+kept in access logs (servers, proxies, load balancers). Regenerate the proxies
+to get it (`dart run build_runner build`).
+
+- `APIModuleProxyHttpCaller`: a call to a route with an `@APISensitive()`
+  parameter is sent by `POST`, with the parameters in the JSON body.
+  - The proxies forward `APISensitive` (`ClassProxy.forwardAnnotations`), as a
+    `ClassProxyMethodInfo`.
+  - `doRequest` has a new named parameter, `methodInfo` (a subclass overriding
+    `doRequest` must add it).
+  - Such a route must accept `POST` (not registered with `routes.getFrom`).
+- `@APISensitive()` can also mark a route's method: the whole route is
+  sensitive, with all its parameters.
+  - `APIRouteConfig.sensitive`, for a route added without reflection.
+  - `APIRouteHandler.isSensitive` and `isSensitiveParameter`; `sensitive` in
+    `API-INFO`.
+- `APIModuleProxyHttpCaller.maxGetURLLength` (`defaultMaxGetURLLength`: 2000):
+  a call whose `GET` URL would be longer is sent by `POST`, since servers and
+  proxies can refuse it. `null` for no limit.
+- `APIModuleProxyCallerResponseError`: an app can log or report it with the
+  secrets of the call.
+  - `parameters`: the sensitive ones are masked as `<sensitive>`
+    (`@APISensitive()`, or a name as `password`:
+    `APIRequest.isSensitiveName`).
+  - `toString`: only the parameters' names in the URL.
+- `APIRoot.refuseSensitiveQueryParameters`: with the config
+  `refuse_sensitive_query_parameters: true` (default: `false`), a request with
+  a sensitive parameter in the URL query string is refused (`400`), instead of
+  only logging a warning.
+- reflection_factory: ^2.16.0 (generated code rebuilt)
+- mysql1: ^0.23.0 (a `DECIMAL` is read as its exact value, not as a `double`)
+- postgres: ^3.8.0
+- sqlite3: ^3.9.4
+- mercury_client: ^2.5.0
+- petitparser: ^7.3.0
+- shelf_static: ^1.2.1
+- project_template: ^1.1.3
+- test: ^1.34.0
+
 ## 1.43.0
 
 - `APITestConfigDockerPostgreSQL` and `APITestConfigDockerMySQL`: `shared`
