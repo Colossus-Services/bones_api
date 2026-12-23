@@ -93,6 +93,22 @@ void main() {
     });
   });
 
+  group('DBMySQLAdapter.trimDecimalZeros', () {
+    test('only the zeros that fill the scale', () {
+      for (var (decimal, expected) in [
+        ('123.450000000000', '123.45'),
+        ('10.00', '10'),
+        ('0.000', '0'),
+        ('-0.500', '-0.5'),
+        ('100', '100'),
+        // More digits than a `double` holds:
+        ('12345678901234567.8900', '12345678901234567.89'),
+      ]) {
+        expect(DBMySQLAdapter.trimDecimalZeros(decimal), equals(expected));
+      }
+    });
+  });
+
   group('DBMySQLAdapter.mysqlStringLiteral', () {
     // MySQL's default `sql_mode` makes `\` an escape in literals: a `\'`
     // would end the literal (`x\' OR 1=1 -- ` matched every table).
