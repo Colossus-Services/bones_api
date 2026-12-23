@@ -1979,12 +1979,13 @@ extension GetOnlyModuleProxy$reflectionProxy on GetOnlyModuleProxy {
     var ret = onCall(
       this,
       'open',
-      const ClassProxyMethodInfo(
+      <String, dynamic>{'combination': combination},
+      __TR.tFutureString,
+      methodInfo: const ClassProxyMethodInfo(
         parametersAnnotations: <String, Set<String>>{
           'combination': <String>{'APISensitive'},
         },
-      ).attachTo(<String, dynamic>{'combination': combination}),
-      __TR.tFutureString,
+      ),
     );
     return __retFut$<String>(ret);
   }
@@ -1995,12 +1996,13 @@ extension VaultModuleProxy$reflectionProxy on VaultModuleProxy {
     var ret = onCall(
       this,
       'open',
-      const ClassProxyMethodInfo(
+      <String, dynamic>{'id': id, 'combination': combination},
+      __TR.tFutureString,
+      methodInfo: const ClassProxyMethodInfo(
         parametersAnnotations: <String, Set<String>>{
           'combination': <String>{'APISensitive'},
         },
-      ).attachTo(<String, dynamic>{'id': id, 'combination': combination}),
-      __TR.tFutureString,
+      ),
     );
     return __retFut$<String>(ret);
   }
@@ -2009,9 +2011,11 @@ extension VaultModuleProxy$reflectionProxy on VaultModuleProxy {
     var ret = onCall(
       this,
       'change',
-      const ClassProxyMethodInfo(annotations: <String>{'APISensitive'})
-          .attachTo(<String, dynamic>{'current': current, 'next': next}),
+      <String, dynamic>{'current': current, 'next': next},
       __TR.tFutureString,
+      methodInfo: const ClassProxyMethodInfo(
+        annotations: <String>{'APISensitive'},
+      ),
     );
     return __retFut$<String>(ret);
   }
@@ -2028,16 +2032,17 @@ extension VaultModuleProxy$reflectionProxy on VaultModuleProxy {
     var ret = onCall(
       this,
       'openFail',
-      const ClassProxyMethodInfo(
-        parametersAnnotations: <String, Set<String>>{
-          'combination': <String>{'APISensitive'},
-        },
-      ).attachTo(<String, dynamic>{
+      <String, dynamic>{
         'id': id,
         'combination': combination,
         'password': password,
-      }),
+      },
       __TR.tFutureString,
+      methodInfo: const ClassProxyMethodInfo(
+        parametersAnnotations: <String, Set<String>>{
+          'combination': <String>{'APISensitive'},
+        },
+      ),
     );
     return __retFut$<String>(ret);
   }
@@ -2046,10 +2051,11 @@ extension VaultModuleProxy$reflectionProxy on VaultModuleProxy {
     var ret = onCall(
       this,
       'changeFail',
-      const ClassProxyMethodInfo(
-        annotations: <String>{'APISensitive'},
-      ).attachTo(<String, dynamic>{'current': current, 'attempts': attempts}),
+      <String, dynamic>{'current': current, 'attempts': attempts},
       __TR.tFutureString,
+      methodInfo: const ClassProxyMethodInfo(
+        annotations: <String>{'APISensitive'},
+      ),
     );
     return __retFut$<String>(ret);
   }
@@ -2073,9 +2079,11 @@ extension VaultModuleProxy$reflectionProxy on VaultModuleProxy {
     var ret = onCall(
       this,
       'find',
-      const ClassProxyMethodInfo(annotations: <String>{'APISensitive'})
-          .attachTo(<String, dynamic>{'code': code}),
+      <String, dynamic>{'code': code},
       __TR.tFutureString,
+      methodInfo: const ClassProxyMethodInfo(
+        annotations: <String>{'APISensitive'},
+      ),
     );
     return __retFut$<String?>(ret);
   }

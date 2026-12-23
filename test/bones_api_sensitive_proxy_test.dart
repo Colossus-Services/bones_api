@@ -76,10 +76,17 @@ class _InterceptorHttpCaller<T> extends APIModuleProxyHttpCaller<T> {
     dynamic instance,
     String methodName,
     Map<String, Object?> parameters,
-    TypeReflection? returnType,
-  ) {
+    TypeReflection? returnType, {
+    ClassProxyMethodInfo? methodInfo,
+  }) {
     calls.add(methodName);
-    return super.onCall(instance, methodName, parameters, returnType);
+    return super.onCall(
+      instance,
+      methodName,
+      parameters,
+      returnType,
+      methodInfo: methodInfo,
+    );
   }
 }
 
@@ -285,9 +292,9 @@ void main() {
         mercury.HttpClient(apiServer.url),
         moduleRoute: 'vault',
       );
-      caller.requestHandler = (caller, methodName, parameters) {
+      caller.requestHandler = (caller, methodName, parameters, {methodInfo}) {
         sensitive[methodName] = APIModuleProxyCallerListener.isSensitiveCall(
-          parameters,
+          methodInfo,
         );
         return null;
       };

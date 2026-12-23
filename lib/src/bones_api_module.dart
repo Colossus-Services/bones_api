@@ -1348,23 +1348,19 @@ abstract class APIModuleProxyCallerListener<T>
   /// The default response error handler.
   static APIModuleProxyResponseErrorHandler? defaultErrorHandler;
 
-  /// If the call with [parameters] is sensitive: the called method, or one of
-  /// its parameters, is annotated with [APISensitive].
-  ///
-  /// [parameters] should be the [Map] received by [onCall]: the annotations go
-  /// with that instance ([ClassProxyMethodInfo.of]), not with a copy.
-  static bool isSensitiveCall(Map<String, Object?> parameters) {
-    var methodInfo = ClassProxyMethodInfo.of(parameters);
-    return methodInfo != null &&
-        (methodInfo.hasAnnotation(APISensitive.annotationName) ||
-            methodInfo
-                .parametersWithAnnotation(APISensitive.annotationName)
-                .isNotEmpty);
-  }
+  /// If a call to the method of [methodInfo] is sensitive: the method, or one
+  /// of its parameters, is annotated with [APISensitive].
+  static bool isSensitiveCall(ClassProxyMethodInfo? methodInfo) =>
+      methodInfo != null &&
+      (methodInfo.hasAnnotation(APISensitive.annotationName) ||
+          methodInfo
+              .parametersWithAnnotation(APISensitive.annotationName)
+              .isNotEmpty);
 
-  /// The [parameters] of a call (see [isSensitiveCall]) for an error or a log,
-  /// with the sensitive values as `<sensitive>`:
-  /// - the ones annotated with [APISensitive] (all, if it's in the method);
+  /// [parameters] for an error or a log, with the sensitive values as
+  /// `<sensitive>`:
+  /// - the ones annotated with [APISensitive] in [methodInfo] (all, if it's in
+  ///   the method);
   /// - the ones sensitive in [routeHandler], if known (a direct call);
   /// - as in the server's logs, the ones with a sensitive name
   ///   ([APIRequest.isSensitiveName], e.g. `password`), also inside a [Map] or
@@ -1374,10 +1370,9 @@ abstract class APIModuleProxyCallerListener<T>
   /// `pin`) isn't known by a client: annotate that parameter.
   static Map<String, Object?> maskSensitiveParameters(
     Map<String, Object?> parameters, {
+    ClassProxyMethodInfo? methodInfo,
     APIRouteHandler? routeHandler,
   }) {
-    var methodInfo = ClassProxyMethodInfo.of(parameters);
-
     var allSensitive =
         methodInfo?.hasAnnotation(APISensitive.annotationName) ?? false;
 
@@ -1476,8 +1471,9 @@ class APIModuleProxyDirectCaller<T> extends APIModuleProxyCallerListener<T> {
     T instance,
     String methodName,
     Map<String, dynamic> parameters,
-    TypeReflection? returnType,
-  ) async {
+    TypeReflection? returnType, {
+    ClassProxyMethodInfo? methodInfo,
+  }) async {
     // There's no URL to keep the sensitive parameters out of: they are only
     // masked in an error.
     var response = api.call(
@@ -1500,6 +1496,7 @@ class APIModuleProxyDirectCaller<T> extends APIModuleProxyCallerListener<T> {
           methodName: methodName,
           parameters: APIModuleProxyCallerListener.maskSensitiveParameters(
             parameters,
+            methodInfo: methodInfo,
             routeHandler: response.apiRequest?.routeHandler,
           ),
         );
@@ -1568,13 +1565,14 @@ class APIModuleProxyDirectCaller<T> extends APIModuleProxyCallerListener<T> {
 /// (if it returns non-`null`).
 ///
 /// A handler that sends the parameters in a URL should check
-/// `APIModuleProxyCallerListener.isSensitiveCall(parameters)` first: a URL is
+/// `APIModuleProxyCallerListener.isSensitiveCall(methodInfo)` first: a URL is
 /// kept in access logs.
 typedef APIModuleHttpProxyRequestHandler = FutureOr<dynamic>? Function(
   APIModuleProxyHttpCaller proxy,
   String methodName,
-  Map<String, Object?> parameters,
-);
+  Map<String, Object?> parameters, {
+  ClassProxyMethodInfo? methodInfo,
+});
 
 typedef APIModuleProxyResponseErrorHandler = void Function(
   APIModuleProxyCallerResponseError responseError,
@@ -1657,33 +1655,33 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
   /// Sent by `GET`, with [parameters] in the URL, or by `POST`, with them as a
   /// JSON body, if:
   /// - one isn't a primitive value;
-  /// - the call is sensitive ([APISensitive], see
+  /// - the call is sensitive ([APISensitive] in [methodInfo], see
   ///   [APIModuleProxyCallerListener.isSensitiveCall]): a URL is kept in access
   ///   logs. Throws if the route doesn't accept `POST`;
   /// - the URL would be longer than [maxGetURLLength].
-  ///
-  /// The [APISensitive] annotations go with the [parameters] instance: a
-  /// subclass that changes a copy of it, in [onCall] or here, must attach them
-  /// to the copy ([ClassProxyMethodInfo.attachTo]).
   Future<dynamic> doRequest(
     String methodName,
     Map<String, Object?> parameters,
-    TypeReflection? returnType,
-  ) async {
+    TypeReflection? returnType, {
+    ClassProxyMethodInfo? methodInfo,
+  }) async {
     var requestHandler = this.requestHandler;
 
     if (requestHandler != null) {
-      var ret = requestHandler(this, methodName, parameters);
+      var ret = requestHandler(
+        this,
+        methodName,
+        parameters,
+        methodInfo: methodInfo,
+      );
       if (ret != null) return ret;
     }
 
     var sensitiveCall = APIModuleProxyCallerListener.isSensitiveCall(
-      parameters,
+      methodInfo,
     );
 
     var needsJsonRequest = sensitiveCall;
-
-    var methodInfo = ClassProxyMethodInfo.of(parameters);
 
     parameters = parameters.map((key, value) {
       Object? val = value;
@@ -1700,9 +1698,6 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
 
       return MapEntry(key, val);
     });
-
-    // To the new `Map`, for `maskSensitiveParameters` below.
-    methodInfo?.attachTo(parameters);
 
     bool returnsBytes = false;
 
@@ -1757,6 +1752,7 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
     // Only used in an error:
     var maskedParameters = APIModuleProxyCallerListener.maskSensitiveParameters(
       parameters,
+      methodInfo: methodInfo,
     );
 
     if (sensitiveCall && _isNoRouteResponse(response)) {
@@ -1972,9 +1968,15 @@ class APIModuleProxyHttpCaller<T> extends APIModuleProxyCallerListener<T> {
     dynamic instance,
     String methodName,
     Map<String, Object?> parameters,
-    TypeReflection? returnType,
-  ) async {
-    var json = await doRequest(methodName, parameters, returnType);
+    TypeReflection? returnType, {
+    ClassProxyMethodInfo? methodInfo,
+  }) async {
+    var json = await doRequest(
+      methodName,
+      parameters,
+      returnType,
+      methodInfo: methodInfo,
+    );
     return resolveResponse(returnType, json);
   }
 }

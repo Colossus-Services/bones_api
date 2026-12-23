@@ -7,10 +7,11 @@ to get it (`dart run build_runner build`).
 
 - `APIModuleProxyHttpCaller`: a call to a route with an `@APISensitive()`
   parameter is sent by `POST`, with the parameters in the JSON body.
-  - The proxies forward `APISensitive` (`ClassProxy.forwardAnnotations`) with
-    the call's parameters: `APIModuleProxyCallerListener.isSensitiveCall`, also
-    for a custom `requestHandler`. A subclass that changes a copy of the
-    parameters must attach them to it (`ClassProxyMethodInfo.attachTo`).
+  - The proxies forward `APISensitive` (`ClassProxy.forwardAnnotations`), see
+    `APIModuleProxyCallerListener.isSensitiveCall`.
+  - **Breaking for custom callers**: `onCall`, `doRequest` and a
+    `requestHandler` have a new optional parameter, to be added to an override
+    or a handler: `{ClassProxyMethodInfo? methodInfo}`.
   - Such a route must accept `POST` (not registered with `routes.getFrom`):
     otherwise the call throws.
   - Only `@APISensitive()` reaches the proxies, not an `APIRouteConfig` in the
