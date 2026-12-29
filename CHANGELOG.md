@@ -8,12 +8,17 @@ server with low memory at boot.
     only the totals by modification time (in seconds). Before, it handled all
     the files at once: a large cache could exhaust the memory, even with
     nothing to remove.
-  - Starts after the adapter's initialization, not in its constructor. The
+  - Starts after the adapter's initialization, not in its constructor (or
+    during it, if a populate alone fills the cache over its limits). The
     auxiliary `Isolate`s don't start one at boot.
   - Doesn't use the queue of the cache reads (`FileLimited.global`): they
     waited for the whole purge.
-  - A file that can't be removed doesn't stop the check.
+  - A file that can't be removed doesn't stop the check. A check that failed,
+    or that couldn't remove the needed files, is only repeated after 30
+    seconds.
   - After a purge, the next store doesn't scan the directory again.
+  - Processes purging the same directory at the same time don't remove more
+    than needed.
   - Also runs after reads that fill the cache over its limits (before, only
     after stores).
 - `DBObjectGCSAdapter`: an object whose cache file was removed (by a purge or a

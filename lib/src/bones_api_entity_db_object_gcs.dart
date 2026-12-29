@@ -12,6 +12,7 @@ import 'package:gcloud/storage.dart' as gcs;
 import 'package:googleapis_auth/auth_io.dart' as auth;
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart' as logging;
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:path/path.dart' as pack_path;
 import 'package:statistics/statistics.dart';
 
@@ -979,26 +980,42 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
   Future<bool>? _checkCacheDirectoryLimitQueued;
   bool _checkCacheDirectoryLimitQueuedForce = false;
 
-  /// If `true`, no check starts: [initialize] is in progress, and starts one
-  /// when it completes.
+  /// If `true`, [initialize] is in progress, and starts a check when it
+  /// completes. Until then, one only starts if the files written meanwhile
+  /// (e.g. by a large populate) are over the limits by themselves.
   bool _checkCacheDirectoryLimitDeferred = false;
+
+  /// No check starts before this time (unless forced). See
+  /// [cacheCheckRetryInterval].
+  DateTime _checkCacheDirectoryLimitRetryTime = DateTime.utc(2020);
+
+  /// The wait after a check that failed, or that couldn't remove the needed
+  /// files (e.g. no permission): the cache is still over its limits, and each
+  /// read or store would scan the whole directory again, for nothing.
+  @visibleForTesting
+  static Duration cacheCheckRetryInterval = const Duration(seconds: 30);
+
+  void _delayNextCacheCheck() => _checkCacheDirectoryLimitRetryTime =
+      DateTime.now().add(cacheCheckRetryInterval);
 
   /// If the cache is in its limits, by the last check and the files written
   /// after it (without a scan). `true` if there are no limits.
-  bool get _isCacheEstimateInLimit {
+  bool get _isCacheEstimateInLimit => _isInCacheLimits(
+    size:
+        _checkCacheDirectoryLimitLastTotalSize +
+        _checkCacheDirectoryLimitUntrackedTotal,
+    files:
+        _checkCacheDirectoryLimitLastTotalFiles +
+        _checkCacheDirectoryFilesLimitUntrackedTotal,
+  );
+
+  /// If [size] and [files] are in the limits (the configured ones).
+  bool _isInCacheLimits({required int size, required int files}) {
     var cacheLimit = this.cacheLimit ?? 0;
     var cacheFilesLimit = this.cacheFilesLimit ?? 0;
 
-    var estimatedTotalSize =
-        _checkCacheDirectoryLimitLastTotalSize +
-        _checkCacheDirectoryLimitUntrackedTotal;
-
-    var estimatedTotalFiles =
-        _checkCacheDirectoryLimitLastTotalFiles +
-        _checkCacheDirectoryFilesLimitUntrackedTotal;
-
-    return (cacheLimit <= 0 || estimatedTotalSize <= cacheLimit) &&
-        (cacheFilesLimit <= 0 || estimatedTotalFiles <= cacheFilesLimit);
+    return (cacheLimit <= 0 || size <= cacheLimit) &&
+        (cacheFilesLimit <= 0 || files <= cacheFilesLimit);
   }
 
   /// Checks the cache directory limits, one check at a time. Concurrent
@@ -1010,7 +1027,9 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
   /// The calls until then share that queued check (forced if any of them
   /// is).
   Future<bool> _checkCacheDirectoryLimit({bool force = false}) {
-    if (_checkCacheDirectoryLimitDeferred) return Future.value(false);
+    if (_checkCacheDirectoryLimitDeferred && _isCacheEstimateInLimit) {
+      return Future.value(false);
+    }
 
     var inFlight = _checkCacheDirectoryLimitInFlight;
     if (inFlight == null) {
@@ -1036,6 +1055,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     var check = _checkCacheDirectoryLimitImpl(force: force)
         .catchError((Object error, StackTrace stackTrace) {
           _log.warning('[CACHE] Limit check failed', error, stackTrace);
+          _delayNextCacheCheck();
           return false;
         });
     _checkCacheDirectoryLimitInFlight = check;
@@ -1061,6 +1081,10 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     }
 
     if (!force) {
+      if (DateTime.now().isBefore(_checkCacheDirectoryLimitRetryTime)) {
+        return false;
+      }
+
       var lowSkips = _checkCacheDirectoryLimitSkips < cacheCheckMaxSkips;
 
       var notExpired =
@@ -1101,13 +1125,18 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     }
 
     final checkInitTime = DateTime.now();
-    _checkCacheDirectoryLimitLastTime = checkInitTime;
-    _checkCacheDirectoryLimitSkips = 0;
 
     // Already written: the scan sees them. The ones written during the scan
     // stay untracked (it can miss them).
-    final untrackedTotal = _checkCacheDirectoryLimitUntrackedTotal;
-    final untrackedTotalFiles = _checkCacheDirectoryFilesLimitUntrackedTotal;
+    var untrackedTotal = _checkCacheDirectoryLimitUntrackedTotal;
+    var untrackedTotalFiles = _checkCacheDirectoryFilesLimitUntrackedTotal;
+
+    void updateTotals({required int size, required int files}) {
+      _checkCacheDirectoryLimitLastTotalSize = size;
+      _checkCacheDirectoryLimitLastTotalFiles = files;
+      _checkCacheDirectoryLimitUntrackedTotal -= untrackedTotal;
+      _checkCacheDirectoryFilesLimitUntrackedTotal -= untrackedTotalFiles;
+    }
 
     var totalFiles = 0;
     var totalSize = 0;
@@ -1129,10 +1158,11 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       );
     }
 
-    _checkCacheDirectoryLimitLastTotalSize = totalSize;
-    _checkCacheDirectoryLimitLastTotalFiles = totalFiles;
-    _checkCacheDirectoryLimitUntrackedTotal -= untrackedTotal;
-    _checkCacheDirectoryFilesLimitUntrackedTotal -= untrackedTotalFiles;
+    // Only now: a scan that failed is not a check.
+    _checkCacheDirectoryLimitLastTime = checkInitTime;
+    _checkCacheDirectoryLimitSkips = 0;
+
+    updateTotals(size: totalSize, files: totalFiles);
 
     if (totalFiles == 0) return false;
 
@@ -1176,19 +1206,29 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     );
 
     // The files before `delUntilTime` are all removed. Of the ones at that
-    // time, only what is still needed (`delLastFiles` and `delLastSize`).
+    // time, the first listed are kept, up to `keepFiles` and `keepSize`.
+    //
+    // By what to keep, not by what to remove: another process (or `Isolate`)
+    // can be purging the same directory. Each one would remove its amount
+    // from the files left by the other (even all of them, if they have the
+    // same time).
     var delUntilTime = 0;
-    var delLastFiles = delNeededFiles;
-    var delLastSize = delNeededSize;
+    var keepFiles = 0;
+    var keepSize = 0;
+
+    var pendingFiles = delNeededFiles;
+    var pendingSize = delNeededSize;
 
     for (var time in filesByTime.keys.toList()..sort()) {
-      delUntilTime = time;
       var sameTime = filesByTime[time]!;
-      if (sameTime.files >= delLastFiles && sameTime.size >= delLastSize) {
-        break;
-      }
-      delLastFiles -= sameTime.files;
-      delLastSize -= sameTime.size;
+
+      delUntilTime = time;
+      keepFiles = sameTime.files - math.max(0, pendingFiles);
+      keepSize = sameTime.size - math.max(0, pendingSize);
+      if (keepFiles >= 0 && keepSize >= 0) break;
+
+      pendingFiles -= sameTime.files;
+      pendingSize -= sameTime.size;
     }
 
     _log.info('[CACHE] Removing the oldest files...');
@@ -1217,15 +1257,25 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
 
     var batch = <Future<void>>[];
 
+    // The totals are updated by this listing (it also sees what another
+    // process removed):
+    untrackedTotal = _checkCacheDirectoryLimitUntrackedTotal;
+    untrackedTotalFiles = _checkCacheDirectoryFilesLimitUntrackedTotal;
+    var listedFiles = 0;
+    var listedSize = 0;
+
     // Listed again, as the first scan doesn't keep the files:
     await for (var (file, stat) in _listCacheFiles(cacheDirectory)) {
+      listedFiles++;
+      listedSize += stat.size;
+
       var time = _modifiedInSeconds(stat);
       if (time > delUntilTime) continue;
 
-      if (time == delUntilTime) {
-        if (delLastFiles <= 0 && delLastSize <= 0) continue;
-        delLastFiles--;
-        delLastSize -= stat.size;
+      if (time == delUntilTime && keepFiles > 0 && keepSize >= stat.size) {
+        keepFiles--;
+        keepSize -= stat.size;
+        continue;
       }
 
       batch.add(remove(file, stat.size));
@@ -1238,13 +1288,17 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
 
     await Future.wait(batch);
 
+    // Else the next store would scan again, as still over the limit:
+    var leftSize = listedSize - removedSize;
+    var leftFiles = listedFiles - removedFiles;
+    updateTotals(size: leftSize, files: leftFiles);
+
     if (removeError != null) {
       _log.warning("[CACHE] Can't remove some files", removeError);
+      if (!_isInCacheLimits(size: leftSize, files: leftFiles)) {
+        _delayNextCacheCheck();
+      }
     }
-
-    // Else the next store would scan again, as still over the limit:
-    _checkCacheDirectoryLimitLastTotalSize -= removedSize;
-    _checkCacheDirectoryLimitLastTotalFiles -= removedFiles;
 
     final removeTime = DateTime.now().difference(removeInitTime);
 

@@ -97,9 +97,13 @@ class _SlowPopulateProvider extends _GCSProvider {
   _SlowPopulateProvider(
     super.gcs, {
     required this.onPopulated,
+    this.populateCount = 1,
     super.cacheDirectory,
     super.cacheFilesLimit,
   });
+
+  /// The number of stores to populate, with ids from 1000.
+  final int populateCount;
 
   @override
   FutureOr<DBObjectGCSAdapter> buildAdapter() => _SlowPopulateGCSAdapter(
@@ -111,7 +115,8 @@ class _SlowPopulateProvider extends _GCSProvider {
     cacheFilesLimit: cacheFilesLimit,
     populateSource: {
       'store': [
-        {'id': 1000, 'name': 'populated', 'number': 1000},
+        for (var id = 1000; id < 1000 + populateCount; ++id)
+          {'id': id, 'name': 'populated', 'number': id},
       ],
     },
     parentRepositoryProvider: this,
@@ -671,6 +676,191 @@ void main() {
 
       expect(await storeRepo.store(Store('changed', 1, id: 1)), equals(1));
       expect((await storeRepo.selectByID(1))!.name, equals('changed'));
+    }, testOn: '!windows');
+
+    test('a large populate: the limit is checked meanwhile', () async {
+      var gcs = FakeGCS('cov-populate-limit');
+
+      var logs = _CacheLogs();
+      int? scansWhilePopulating;
+
+      var provider = _SlowPopulateProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 10,
+        populateCount: 40,
+        onPopulated: () => scansWhilePopulating = logs.scans,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      expect(gcs.objects, hasLength(40));
+      expect(scansWhilePopulating, greaterThan(0));
+    });
+
+    test('parallel purges of the same directory: not emptied', () async {
+      fillCache(40, sameTime: true);
+
+      // As two processes (each with its own adapter):
+      var logs = _CacheLogs();
+      var providers = [
+        for (var i = 0; i < 2; ++i)
+          _GCSProvider(
+            FakeGCS('cov-parallel-purge-$i'),
+            cacheDirectory: tmpDir,
+            cacheFilesLimit: 20,
+          ),
+      ];
+      await Future.wait([
+        for (var p in providers) Future.sync(p.ensureInitialized),
+      ]);
+      for (var p in providers) {
+        addTearDown(p.close);
+      }
+
+      for (var i = 0; i < 250; ++i) {
+        if (logs.messages.where((m) => m.contains('Removed')).length == 2) {
+          break;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 20));
+      }
+
+      // Both scanned before the removals. 80% of the limit is left:
+      expect(logs.scans, equals(2));
+      expect(cachedIDs(), hasLength(16));
+    });
+
+    Future<void> chmod(String mode, String path) =>
+        Process.run('chmod', [mode, path]);
+
+    test('an old cache file that stays: the store fails', () async {
+      var gcs = FakeGCS('cov-cache-stale-denied');
+      fillBucket(gcs, 1);
+      fillCache(1);
+
+      var provider = _GCSProvider(gcs, cacheDirectory: tmpDir);
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      // Can't be rewritten, nor deleted:
+      var storeDir = '${tmpDir.path}/store';
+      await chmod('444', '$storeDir/1.json');
+      await chmod('555', storeDir);
+      addTearDown(() => chmod('755', storeDir));
+
+      // Not silent: the next reads would get the old value.
+      await expectLater(
+        Future.sync(() => provider.storeRepo.store(Store('changed', 1, id: 1))),
+        throwsA(
+          predicate(
+            (e) => '$e'.contains('Permission denied'),
+            'the write error',
+          ),
+        ),
+      );
+    }, testOn: '!windows');
+
+    test('an unchanged object: not uploaded, its cache file fixed', () async {
+      var gcs = FakeGCS('cov-cache-unchanged');
+
+      var provider = _GCSProvider(gcs, cacheDirectory: tmpDir);
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      var storeRepo = provider.storeRepo;
+      int uploads() => gcs.requests.where((r) => r.startsWith('POST')).length;
+
+      expect(await storeRepo.store(Store('same', 1, id: 1)), equals(1));
+      expect(uploads(), equals(1));
+
+      var cacheFile = File('${tmpDir.path}/store/1.json');
+      var content = cacheFile.readAsStringSync();
+
+      expect(await storeRepo.store(Store('same', 1, id: 1)), equals(1));
+      expect(uploads(), equals(1));
+
+      // Other content, with the same length:
+      cacheFile.writeAsStringSync(content.replaceFirst('same', 'SAME'));
+
+      expect(await storeRepo.store(Store('same', 1, id: 1)), equals(1));
+      expect(uploads(), equals(1));
+      expect(cacheFile.readAsStringSync(), equals(content));
+    });
+
+    test('an empty object in the bucket: as not found', () async {
+      var gcs = FakeGCS('cov-empty-object');
+      gcs.objects['store/1.json'] = Uint8List(0);
+
+      var provider = _GCSProvider(gcs, cacheDirectory: tmpDir);
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      expect(await provider.storeRepo.selectByID(1), isNull);
+      expect(cachedIDs(), isEmpty);
+    });
+
+    test("files that can't be removed: no repeated scans", () async {
+      var gcs = FakeGCS('cov-purge-denied');
+      fillBucket(gcs, 300);
+
+      // Old files, over the limit, in a directory without write permission:
+      var deniedDir = Directory('${tmpDir.path}/denied')..createSync();
+      for (var i = 0; i < 40; ++i) {
+        File('${deniedDir.path}/$i.json')
+          ..writeAsStringSync('{}')
+          ..setLastModifiedSync(DateTime.utc(2024));
+      }
+      await chmod('555', deniedDir.path);
+      addTearDown(() => chmod('755', deniedDir.path));
+
+      var logs = _CacheLogs();
+      var provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 20,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      await logs.waitFor("Can't remove some files");
+      expect(logs.scans, equals(1));
+
+      // Each of these reads writes to the cache, still over the limit:
+      expect(await provider.storeRepo.selectAll(), hasLength(300));
+      await Future<void>.delayed(Duration(milliseconds: 200));
+      expect(logs.scans, equals(1));
+    }, testOn: '!windows');
+
+    test('a failed scan: checked again after the interval', () async {
+      var interval = DBObjectGCSAdapter.cacheCheckRetryInterval;
+      addTearDown(() => DBObjectGCSAdapter.cacheCheckRetryInterval = interval);
+      DBObjectGCSAdapter.cacheCheckRetryInterval = Duration.zero;
+
+      var gcs = FakeGCS('cov-scan-failed');
+      fillCache(20);
+
+      // Can't be listed:
+      var deniedDir = Directory('${tmpDir.path}/denied')..createSync();
+      await chmod('000', deniedDir.path);
+      addTearDown(() => chmod('755', deniedDir.path));
+
+      var logs = _CacheLogs();
+      var provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 10,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      await logs.waitFor('Limit check failed');
+      expect(logs.scans, equals(0));
+
+      await chmod('755', deniedDir.path);
+      expect(await provider.storeRepo.store(Store('new', 1, id: 100)), 100);
+
+      await logs.waitFor('Removed files');
+      expect(cachedIDs(), equals([...idsRange(14, 20), 100]));
     }, testOn: '!windows');
   });
 
