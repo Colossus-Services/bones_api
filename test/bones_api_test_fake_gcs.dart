@@ -20,6 +20,10 @@ class FakeGCS {
 
   final List<String> requests = [];
 
+  /// The media reads (downloads) in progress, and their maximum so far.
+  int _mediaReads = 0;
+  int maxSimultaneousMediaReads = 0;
+
   late final MockClient client = MockClient(_handle);
 
   Future<http.Response> _handle(http.Request request) async {
@@ -54,6 +58,17 @@ class FakeGCS {
       var media =
           url.queryParameters['alt'] == 'media' ||
           path.startsWith(downloadPrefix);
+
+      if (media) {
+        // Takes an event loop turn, so parallel downloads overlap (as over a
+        // network).
+        ++_mediaReads;
+        if (_mediaReads > maxSimultaneousMediaReads) {
+          maxSimultaneousMediaReads = _mediaReads;
+        }
+        await Future<void>.delayed(Duration.zero);
+        --_mediaReads;
+      }
 
       if (media && failingReads.contains(name)) {
         return _json({
