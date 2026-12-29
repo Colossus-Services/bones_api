@@ -1,6 +1,7 @@
 import 'dart:convert' as dart_convert;
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:_discoveryapis_commons/_discoveryapis_commons.dart'
     show DetailedApiRequestError;
@@ -20,6 +21,7 @@ import 'bones_api_entity_db.dart';
 import 'bones_api_entity_db_object.dart';
 import 'bones_api_extension.dart';
 import 'bones_api_extension_io.dart';
+import 'bones_api_initializable.dart';
 import 'bones_api_logging.dart';
 import 'bones_api_types.dart';
 
@@ -138,8 +140,39 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     bucket = storage.bucket(bucketName);
 
     parentRepositoryProvider?.notifyKnownEntityRepositoryProvider(this);
+  }
 
-    _checkCacheDirectoryLimit();
+  /// Initializes this adapter, and then starts a check of the cache limits
+  /// (not awaited).
+  ///
+  /// The check scans the whole cache directory: it doesn't compete with the
+  /// initialization (e.g. a populate) for memory and disk. The auxiliary
+  /// `Isolate`s don't start one: they share the directory with the main one.
+  @override
+  FutureOr<InitializationResult> initialize() {
+    _checkCacheDirectoryLimitDeferred = true;
+
+    void onComplete() {
+      _checkCacheDirectoryLimitDeferred = false;
+      if (!DBAdapter.auxiliaryMode) {
+        unawaited(_checkCacheDirectoryLimit());
+      }
+    }
+
+    FutureOr<InitializationResult> result;
+    try {
+      result = super.initialize();
+    } catch (_) {
+      _checkCacheDirectoryLimitDeferred = false;
+      rethrow;
+    }
+
+    if (result is Future<InitializationResult>) {
+      return result.whenComplete(onComplete);
+    }
+
+    onComplete();
+    return result;
   }
 
   static Future<DBObjectGCSAdapter> fromConfig(
@@ -494,9 +527,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     OrderDirection? orderDirection,
     String? orderBy,
   }) async {
-    var entries = await ids
-        .map((id) => _readObject(table, id))
-        .resolveAllNotNull();
+    var entries = await _readObjects(table, ids);
 
     return applyTableOrderAndPagination(
       table,
@@ -545,11 +576,10 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
   }) async {
     var files = await _listTableFiles(table);
 
-    var entries = await files.map((f) {
-      var fileName = f.split('/').last;
-      var id = pack_path.withoutExtension(fileName);
-      return _readObject(table, id);
-    }).resolveAllNotNull();
+    var entries = await _readObjects(
+      table,
+      files.map((f) => pack_path.withoutExtension(f.split('/').last)),
+    );
 
     return applyTableOrderAndPagination(
       table,
@@ -727,30 +757,27 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     var jsonBytes = _jsonEncoder.convert(obj);
 
     var cacheFile = await _resolveCacheObjectFile(table, id);
-    bool? cacheFileExists;
 
     // Cache enabled:
     if (cacheFile != null) {
-      cacheFileExists = await cacheFile.exists();
+      // A single call (not `exists` and then `length`): the file can be
+      // removed between them. Not found: a size of `-1`.
+      var cacheFileStat = await cacheFile.stat();
 
-      if (cacheFileExists) {
-        var cacheFileLength = await cacheFile.length();
+      if (cacheFileStat.size == jsonBytes.length) {
+        var info = await _getObjectInfo(file);
 
-        if (cacheFileLength == jsonBytes.length) {
-          var info = await _getObjectInfo(file);
+        if (info != null && info.length == jsonBytes.length) {
+          var crc32GCS = info.crc32CChecksumBytes;
+          var crc32Json = Crc32C().convert(jsonBytes).crc32CChecksumBytes;
 
-          if (info != null && info.length == jsonBytes.length) {
-            var crc32GCS = info.crc32CChecksumBytes;
-            var crc32Json = Crc32C().convert(jsonBytes).crc32CChecksumBytes;
-
-            var crc32JsonOk = crc32GCS.equalsElements(crc32Json);
-            if (crc32JsonOk) {
-              var cacheBytes = await cacheFile.readAsBytesLimited();
-              if (!cacheBytes.equalsElements(jsonBytes)) {
-                await cacheFile.writeAsBytes(jsonBytes);
-              }
-              return true;
+          var crc32JsonOk = crc32GCS.equalsElements(crc32Json);
+          if (crc32JsonOk) {
+            var cacheBytes = await _readCacheFile(cacheFile);
+            if (cacheBytes == null || !cacheBytes.equalsElements(jsonBytes)) {
+              await _writeCacheFile(cacheFile, jsonBytes, failIfStale: true);
             }
+            return true;
           }
         }
       }
@@ -766,16 +793,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
 
     // Cache enabled:
     if (cacheFile != null) {
-      // If `cacheFile` does not exist yet, check its parent directory:
-      if (cacheFileExists != true) {
-        await _checkCacheFileParent(cacheFile);
-      }
-
-      assert(cacheFile.parent.existsSync());
-      await cacheFile.writeAsBytes(jsonBytes);
-
-      _checkCacheDirectoryLimitUntrackedTotal += jsonBytes.length;
-      _checkCacheDirectoryFilesLimitUntrackedTotal++;
+      await _writeCacheFile(cacheFile, jsonBytes, failIfStale: true);
 
       // Only after the write and its tracking: the check this call starts
       // (or the one it queues) then sees this file, both in the listing and
@@ -783,10 +801,35 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       // of a burst of parallel stores could list (or skip, by the estimate)
       // before the burst's writes, and nothing checked again: the cache left
       // over its limit.
-      _checkCacheDirectoryLimit();
+      unawaited(_checkCacheDirectoryLimit());
     }
 
     return ok;
+  }
+
+  /// The maximum simultaneous object reads of a select: each can be a
+  /// download (a connection and its buffers).
+  static const int _maxSimultaneousReads = FileLimited.defaultSemaphoreLimit;
+
+  /// Reads the objects of [ids] (the existing ones, in order), in batches of
+  /// [_maxSimultaneousReads]: a select of a large table that isn't in the
+  /// cache (e.g. cleaned) doesn't download all its objects at once.
+  Future<List<Map<String, dynamic>>> _readObjects(
+    String table,
+    Iterable<Object?> ids,
+  ) async {
+    var idsList = ids.toList();
+    var entries = <Map<String, dynamic>>[];
+
+    for (var i = 0; i < idsList.length; i += _maxSimultaneousReads) {
+      var end = math.min(i + _maxSimultaneousReads, idsList.length);
+      var objs = await Future.wait(
+        idsList.getRange(i, end).map((id) => _readObject(table, id)),
+      );
+      entries.addAll(objs.nonNulls);
+    }
+
+    return entries;
   }
 
   /// Reads the object [id] of [table], or `null` if not found.
@@ -802,16 +845,12 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
 
     var cacheFile = await _resolveCacheObjectFile(table, id);
 
-    List<int> bytes;
+    var bytes = cacheFile != null ? await _readCacheFile(cacheFile) : null;
 
-    if (cacheFile != null && await cacheFile.exists()) {
-      bytes = await cacheFile.readAsBytesLimited();
-    } else {
+    if (bytes == null) {
       var file = _resolveObjectFilePath(table, id);
       try {
-        bytes = await bucket
-            .read(file)
-            .reduce((previous, element) => previous + element);
+        bytes = await _downloadObject(file);
       } catch (e, s) {
         var notFound = e is DetailedApiRequestError && e.status == 404;
         if (!notFound) {
@@ -822,12 +861,15 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       }
 
       if (cacheFile != null) {
-        await _checkCacheFileParent(cacheFile);
-        await cacheFile.writeAsBytes(bytes);
-      }
+        await _writeCacheFile(cacheFile, bytes);
 
-      _checkCacheDirectoryLimitUntrackedTotal += bytes.length;
-      _checkCacheDirectoryFilesLimitUntrackedTotal++;
+        // Only if over the limit, not also after some skipped checks (as a
+        // store does): a select of many objects not in the cache would scan
+        // the directory again and again.
+        if (!_isCacheEstimateInLimit) {
+          unawaited(_checkCacheDirectoryLimit());
+        }
+      }
     }
 
     var json = _utf8Decoder.convert(bytes);
@@ -836,13 +878,81 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     return obj;
   }
 
-  Future<bool> _checkCacheFileParent(File cacheFile) async {
-    var parent = cacheFile.parent;
-    var parentExists = await parent.exists();
-    if (!parentExists) {
-      await parent.create(recursive: true);
+  /// Downloads the object [file] of the bucket. Throws if not found, or if
+  /// it's empty (not a stored object).
+  Future<Uint8List> _downloadObject(String file) async {
+    var bytes = BytesBuilder(copy: false);
+    await for (var chunk in bucket.read(file)) {
+      bytes.add(chunk);
     }
-    return true;
+    if (bytes.isEmpty) {
+      throw StateError("Empty object in bucket[$bucketName]: `$file`");
+    }
+    return bytes.takeBytes();
+  }
+
+  /// Reads a file of the cache, or `null` if it can't be read: the object is
+  /// then read from the bucket. Used by [_readObject] and [_saveObject].
+  ///
+  /// No `exists` before it: the file can be removed (by a limit check, by
+  /// another process or by a clean of the directory) while the read waits
+  /// its turn in [FileLimited.global].
+  Future<Uint8List?> _readCacheFile(File cacheFile) async {
+    try {
+      return await cacheFile.readAsBytesLimited();
+    } on PathNotFoundException {
+      return null;
+    } on FileSystemException catch (e) {
+      _log.warning("[CACHE] Can't read file: ${cacheFile.path}", e);
+      return null;
+    }
+  }
+
+  /// Writes a file of the cache, creating its directory if needed, and tracks
+  /// it for the limit checks. Used by [_readObject] and [_saveObject].
+  ///
+  /// An error is only logged (the object is in the bucket), and the file is
+  /// removed: its content is old or incomplete.
+  /// - [failIfStale]: if `true`, and the file can't be removed either, throws
+  ///   the error: the next reads would get the old content.
+  Future<void> _writeCacheFile(
+    File cacheFile,
+    List<int> bytes, {
+    bool failIfStale = false,
+  }) async {
+    try {
+      // Doesn't fail if it already exists:
+      await cacheFile.parent.create(recursive: true);
+      await cacheFile.writeAsBytes(bytes);
+    } on FileSystemException catch (e, s) {
+      _log.warning("[CACHE] Can't write file: ${cacheFile.path}", e, s);
+
+      try {
+        await _deleteCacheFile(cacheFile);
+      } on FileSystemException catch (e2, s2) {
+        _log.severe(
+          "[CACHE] Can't remove outdated file: ${cacheFile.path}",
+          e2,
+          s2,
+        );
+        if (failIfStale) Error.throwWithStackTrace(e, s);
+      }
+      return;
+    }
+
+    _checkCacheDirectoryLimitUntrackedTotal += bytes.length;
+    _checkCacheDirectoryFilesLimitUntrackedTotal++;
+  }
+
+  /// Deletes a file of the cache. Only throws if it's still there: it can be
+  /// already removed, or never cached. Used by [_deleteObject] and
+  /// [_writeCacheFile].
+  Future<void> _deleteCacheFile(File cacheFile) async {
+    try {
+      await cacheFile.deleteLimited();
+    } on FileSystemException {
+      if (cacheFile.existsSync()) rethrow;
+    }
   }
 
   Future<Map<String, dynamic>?> _deleteObject(String table, Object? id) async {
@@ -853,7 +963,7 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     await bucket.delete(objFile);
 
     var cacheFile = await _resolveCacheObjectFile(table, id);
-    await cacheFile?.deleteLimited();
+    if (cacheFile != null) await _deleteCacheFile(cacheFile);
 
     return entry;
   }
@@ -869,6 +979,28 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
   Future<bool>? _checkCacheDirectoryLimitQueued;
   bool _checkCacheDirectoryLimitQueuedForce = false;
 
+  /// If `true`, no check starts: [initialize] is in progress, and starts one
+  /// when it completes.
+  bool _checkCacheDirectoryLimitDeferred = false;
+
+  /// If the cache is in its limits, by the last check and the files written
+  /// after it (without a scan). `true` if there are no limits.
+  bool get _isCacheEstimateInLimit {
+    var cacheLimit = this.cacheLimit ?? 0;
+    var cacheFilesLimit = this.cacheFilesLimit ?? 0;
+
+    var estimatedTotalSize =
+        _checkCacheDirectoryLimitLastTotalSize +
+        _checkCacheDirectoryLimitUntrackedTotal;
+
+    var estimatedTotalFiles =
+        _checkCacheDirectoryLimitLastTotalFiles +
+        _checkCacheDirectoryFilesLimitUntrackedTotal;
+
+    return (cacheLimit <= 0 || estimatedTotalSize <= cacheLimit) &&
+        (cacheFilesLimit <= 0 || estimatedTotalFiles <= cacheFilesLimit);
+  }
+
   /// Checks the cache directory limits, one check at a time. Concurrent
   /// checks (e.g. from parallel cache writes) listed the same files and
   /// deleted the same ones, the second delete failing.
@@ -878,6 +1010,8 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
   /// The calls until then share that queued check (forced if any of them
   /// is).
   Future<bool> _checkCacheDirectoryLimit({bool force = false}) {
+    if (_checkCacheDirectoryLimitDeferred) return Future.value(false);
+
     var inFlight = _checkCacheDirectoryLimitInFlight;
     if (inFlight == null) {
       return _startCheckCacheDirectoryLimit(force);
@@ -927,25 +1061,13 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
     }
 
     if (!force) {
-      var estimatedTotalSize =
-          _checkCacheDirectoryLimitLastTotalSize +
-          _checkCacheDirectoryLimitUntrackedTotal;
-
-      var estimatedTotalFiles =
-          _checkCacheDirectoryLimitLastTotalFiles +
-          _checkCacheDirectoryFilesLimitUntrackedTotal;
-
-      var inLimitSize = cacheLimit == 0 || estimatedTotalSize <= cacheLimit;
-      var inLimitFiles =
-          cacheFilesLimit == 0 || estimatedTotalFiles <= cacheFilesLimit;
-
       var lowSkips = _checkCacheDirectoryLimitSkips < cacheCheckMaxSkips;
 
       var notExpired =
           _checkCacheDirectoryLimitLastTime.elapsedTime < cacheCheckTimeout;
 
       // Skip check:
-      if (inLimitSize && inLimitFiles && lowSkips && notExpired) {
+      if (_isCacheEstimateInLimit && lowSkips && notExpired) {
         ++_checkCacheDirectoryLimitSkips;
         return false;
       }
@@ -978,31 +1100,41 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
       throw StateError(errorMsg);
     }
 
-    var list = await cacheDirectory.list(recursive: true).toList();
-    if (list.isEmpty) return false;
-
     final checkInitTime = DateTime.now();
     _checkCacheDirectoryLimitLastTime = checkInitTime;
     _checkCacheDirectoryLimitSkips = 0;
 
-    var files = list
-        .whereType<File>()
-        .where((f) => f.path.endsWith(".json"))
-        .toList();
+    // Already written: the scan sees them. The ones written during the scan
+    // stay untracked (it can miss them).
+    final untrackedTotal = _checkCacheDirectoryLimitUntrackedTotal;
+    final untrackedTotalFiles = _checkCacheDirectoryFilesLimitUntrackedTotal;
 
-    var totalFiles = files.length;
+    var totalFiles = 0;
+    var totalSize = 0;
 
-    var filesStats = await files
-        .map((f) => MapEntry(f, f.statLimited()))
-        .toMapFromEntries()
-        .resolveAllValues();
+    // The files by modification time (in seconds, the resolution of
+    // `FileStat`), to find the oldest ones without keeping an entry per file:
+    // a large cache would exhaust the memory of a small server.
+    var filesByTime = <int, ({int files, int size})>{};
 
-    var totalSize = filesStats.values.map((s) => s.size).sum;
+    await for (var (_, stat) in _listCacheFiles(cacheDirectory)) {
+      totalFiles++;
+      totalSize += stat.size;
+
+      var time = _modifiedInSeconds(stat);
+      var sameTime = filesByTime[time] ?? (files: 0, size: 0);
+      filesByTime[time] = (
+        files: sameTime.files + 1,
+        size: sameTime.size + stat.size,
+      );
+    }
 
     _checkCacheDirectoryLimitLastTotalSize = totalSize;
     _checkCacheDirectoryLimitLastTotalFiles = totalFiles;
-    _checkCacheDirectoryLimitUntrackedTotal = 0;
-    _checkCacheDirectoryFilesLimitUntrackedTotal = 0;
+    _checkCacheDirectoryLimitUntrackedTotal -= untrackedTotal;
+    _checkCacheDirectoryFilesLimitUntrackedTotal -= untrackedTotalFiles;
+
+    if (totalFiles == 0) return false;
 
     final checkTime = DateTime.now().difference(checkInitTime);
 
@@ -1011,15 +1143,14 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
         cacheFilesLimit == 0 || totalFiles <= cacheFilesLimit;
 
     if (cacheLimitOk && cacheFilesLimitOk) {
-      var r = (totalSize / cacheLimit) * 100;
+      var sizeInfo = cacheLimit > 0
+          ? ' / $cacheLimit bytes ${(totalSize / cacheLimit * 100).toStringAsFixed(2)}%'
+          : ' bytes';
       _log.info(
-        '[CACHE] Limit check[${checkTime.inMilliseconds} ms]: OK ($totalSize${cacheLimit > 0 ? ' / $cacheLimit' : ''} bytes ${r.toStringAsFixed(2)}%)  ($totalFiles${cacheFilesLimit > 0 ? ' / $cacheFilesLimit' : ''} files)',
+        '[CACHE] Limit check[${checkTime.inMilliseconds} ms]: OK ($totalSize$sizeInfo)  ($totalFiles${cacheFilesLimit > 0 ? ' / $cacheFilesLimit' : ''} files)',
       );
       return false;
     }
-
-    var entries = filesStats.entries.toList();
-    entries.sort((a, b) => a.value.modified.compareTo(b.value.modified));
 
     final delNeededFiles = cacheFilesLimit <= 0
         ? 0
@@ -1040,47 +1171,137 @@ class DBObjectGCSAdapter extends DBObjectAdapter<DBObjectGCSAdapterContext> {
 
     _log.info(
       '[CACHE] Limit Check[${checkTime.inMilliseconds} ms] reached limit: $totalSize${cacheLimit > 0 ? ' / $cacheLimit' : ''} bytes '
-      '(${entries.length}${cacheFilesLimit > 0 ? ' / $cacheFilesLimit' : ''} files)! '
+      '($totalFiles${cacheFilesLimit > 0 ? ' / $cacheFilesLimit' : ''} files)! '
       'Releasing $releaseInfo...',
     );
 
-    var del = <File>[];
-    var delSize = 0;
+    // The files before `delUntilTime` are all removed. Of the ones at that
+    // time, only what is still needed (`delLastFiles` and `delLastSize`).
+    var delUntilTime = 0;
+    var delLastFiles = delNeededFiles;
+    var delLastSize = delNeededSize;
 
-    for (var e in entries) {
-      var f = e.key;
-      var s = e.value;
-
-      del.add(f);
-      delSize += s.size;
-
-      if (delSize >= delNeededSize && del.length >= delNeededFiles) break;
+    for (var time in filesByTime.keys.toList()..sort()) {
+      delUntilTime = time;
+      var sameTime = filesByTime[time]!;
+      if (sameTime.files >= delLastFiles && sameTime.size >= delLastSize) {
+        break;
+      }
+      delLastFiles -= sameTime.files;
+      delLastSize -= sameTime.size;
     }
 
-    _log.info('[CACHE] Removing ${del.length} files... ($delSize bytes)');
+    _log.info('[CACHE] Removing the oldest files...');
 
     final removeInitTime = DateTime.now();
 
-    // A file already removed (e.g. by another process sharing the cache
-    // directory) is as good as deleted.
-    var delResults = await del
-        .map(
-          (f) => f.deleteLimited().catchError(
-            (_) {},
-            test: (e) => e is PathNotFoundException,
-          ),
-        )
-        .toList()
-        .resolveAll();
+    var removedFiles = 0;
+    var removedSize = 0;
+    Object? removeError;
+
+    // A failed delete doesn't stop the others. Not `deleteLimited`: see
+    // `_listCacheFiles`.
+    Future<void> remove(File file, int size) async {
+      try {
+        await file.delete();
+      } on PathNotFoundException {
+        // Already removed (e.g. by another process sharing the cache
+        // directory): as good as deleted.
+      } on FileSystemException catch (e) {
+        removeError ??= e;
+        return;
+      }
+      removedFiles++;
+      removedSize += size;
+    }
+
+    var batch = <Future<void>>[];
+
+    // Listed again, as the first scan doesn't keep the files:
+    await for (var (file, stat) in _listCacheFiles(cacheDirectory)) {
+      var time = _modifiedInSeconds(stat);
+      if (time > delUntilTime) continue;
+
+      if (time == delUntilTime) {
+        if (delLastFiles <= 0 && delLastSize <= 0) continue;
+        delLastFiles--;
+        delLastSize -= stat.size;
+      }
+
+      batch.add(remove(file, stat.size));
+
+      if (batch.length >= _cacheCheckBatchSize) {
+        await Future.wait(batch);
+        batch.clear();
+      }
+    }
+
+    await Future.wait(batch);
+
+    if (removeError != null) {
+      _log.warning("[CACHE] Can't remove some files", removeError);
+    }
+
+    // Else the next store would scan again, as still over the limit:
+    _checkCacheDirectoryLimitLastTotalSize -= removedSize;
+    _checkCacheDirectoryLimitLastTotalFiles -= removedFiles;
 
     final removeTime = DateTime.now().difference(removeInitTime);
 
     _log.info(
-      '[CACHE] Removed files[${removeTime.inMilliseconds} ms]: ${delResults.length} ($delSize bytes)',
+      '[CACHE] Removed files[${removeTime.inMilliseconds} ms]: $removedFiles ($removedSize bytes)',
     );
 
     return true;
   }
+
+  /// The simultaneous file operations of a limit check. Low: it runs in the
+  /// background, while the reads and stores use the same disk.
+  static const int _cacheCheckBatchSize = 16;
+
+  /// Lists the cached objects' files, with their [FileStat], for
+  /// [_checkCacheDirectoryLimitImpl].
+  ///
+  /// Holds only [_cacheCheckBatchSize] files at a time, not the whole
+  /// listing. It also doesn't use [FileLimited.global]: only one check runs at
+  /// a time, so the batch already limits it, and that queue is shared with the
+  /// cache reads, which would wait for the check.
+  ///
+  /// Skips what is removed meanwhile (e.g. the directory is cleaned).
+  static Stream<(File, FileStat)> _listCacheFiles(
+    Directory cacheDirectory,
+  ) async* {
+    var batch = <File>[];
+
+    Future<Iterable<(File, FileStat)>> statBatch() async {
+      var stats = await Future.wait(batch.map((f) => f.stat()));
+      var filesStats = [
+        for (var i = 0; i < stats.length; ++i)
+          if (stats[i].type != FileSystemEntityType.notFound)
+            (batch[i], stats[i]),
+      ];
+      batch.clear();
+      return filesStats;
+    }
+
+    var entities = cacheDirectory
+        .list(recursive: true)
+        .handleError((_) {}, test: (e) => e is PathNotFoundException);
+
+    await for (var entity in entities) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
+
+      batch.add(entity);
+      if (batch.length >= _cacheCheckBatchSize) {
+        yield* Stream.fromIterable(await statBatch());
+      }
+    }
+
+    yield* Stream.fromIterable(await statBatch());
+  }
+
+  static int _modifiedInSeconds(FileStat stat) =>
+      stat.modified.millisecondsSinceEpoch ~/ 1000;
 
   bool _isValidId(Object? id) {
     if (id == null) return false;

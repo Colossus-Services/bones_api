@@ -5,9 +5,12 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bones_api/bones_api.dart';
 import 'package:bones_api/src/bones_api_entity_db_object_gcs.dart';
+import 'package:bones_api/src/bones_api_extension_io.dart';
+import 'package:logging/logging.dart' as logging;
 import 'package:statistics/statistics.dart' show Decimal;
 import 'package:test/test.dart';
 
@@ -61,6 +64,104 @@ class _GCSProvider extends DBEntityRepositoryProvider<DBObjectGCSAdapter> {
 
   DBEntityRepository<Role> get roleRepo =>
       getEntityRepositoryByType(Role) as DBEntityRepository<Role>;
+}
+
+/// An adapter with a populate that stores an object (a cache write, over the
+/// limit) and then takes a while: calls [onPopulated] before completing it.
+class _SlowPopulateGCSAdapter extends DBObjectGCSAdapter {
+  final void Function() onPopulated;
+
+  _SlowPopulateGCSAdapter(
+    super.client,
+    super.projectName,
+    super.bucketName, {
+    required this.onPopulated,
+    super.cacheDirectory,
+    super.cacheFilesLimit,
+    super.populateSource,
+    super.parentRepositoryProvider,
+  });
+
+  @override
+  FutureOr<InitializationResult> populateImpl() async {
+    var result = await super.populateImpl();
+    await Future<void>.delayed(Duration(milliseconds: 200));
+    onPopulated();
+    return result;
+  }
+}
+
+class _SlowPopulateProvider extends _GCSProvider {
+  final void Function() onPopulated;
+
+  _SlowPopulateProvider(
+    super.gcs, {
+    required this.onPopulated,
+    super.cacheDirectory,
+    super.cacheFilesLimit,
+  });
+
+  @override
+  FutureOr<DBObjectGCSAdapter> buildAdapter() => _SlowPopulateGCSAdapter(
+    gcs.client,
+    'cov-project',
+    gcs.bucket,
+    onPopulated: onPopulated,
+    cacheDirectory: cacheDirectory,
+    cacheFilesLimit: cacheFilesLimit,
+    populateSource: {
+      'store': [
+        {'id': 1000, 'name': 'populated', 'number': 1000},
+      ],
+    },
+    parentRepositoryProvider: this,
+  );
+}
+
+/// The `[CACHE]` messages of the adapters (the limit checks), while the test
+/// runs.
+class _CacheLogs {
+  final List<String> messages = [];
+
+  /// Called with each message, synchronously.
+  void Function(String message)? onMessage;
+
+  _CacheLogs() {
+    var subscription = logging.Logger.root.onRecord.listen((record) {
+      var message = record.message;
+      if (!message.contains('[CACHE]')) return;
+      messages.add(message);
+      onMessage?.call(message);
+    });
+    addTearDown(subscription.cancel);
+  }
+
+  /// The number of directory scans (each logs its result once).
+  int get scans =>
+      messages.where((m) => m.toLowerCase().contains('limit check[')).length;
+
+  /// Waits for a message with [text] (fails after a timeout).
+  Future<void> waitFor(String text) async {
+    for (var i = 0; i < 500; ++i) {
+      if (messages.any((m) => m.contains(text))) return;
+      await Future<void>.delayed(Duration(milliseconds: 20));
+    }
+    fail('Not logged: `$text`. Logged: $messages');
+  }
+}
+
+/// A [File] whose read only completes with [unblock]: keeps its permit of a
+/// [FileLimited].
+class _BlockedFile implements File {
+  final Completer<Uint8List> _completer = Completer();
+
+  void unblock() => _completer.complete(Uint8List(0));
+
+  @override
+  Future<Uint8List> readAsBytes() => _completer.future;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -327,6 +428,250 @@ void main() {
       expect(cacheFiles(tmpDir).length, lessThanOrEqualTo(3));
       expect(gcs.objects.length, equals(60));
     });
+
+    // The bytes of the stored `Store` [id].
+    Uint8List storeBytes(int id, {String? name}) => utf8.encode(
+      json.encode({'id': id, 'name': name ?? 's$id', 'number': id}),
+    );
+
+    // The stores `1..count` in the bucket.
+    void fillBucket(FakeGCS gcs, int count) {
+      for (var id = 1; id <= count; ++id) {
+        gcs.objects['store/$id.json'] = storeBytes(id);
+      }
+    }
+
+    // The stores `1..count` in the cache, `1` the oldest file (or all with
+    // the same time).
+    void fillCache(int count, {bool sameTime = false}) {
+      var dir = Directory('${tmpDir.path}/store')..createSync();
+      var time = DateTime.utc(2024);
+      for (var id = 1; id <= count; ++id) {
+        File('${dir.path}/$id.json')
+          ..writeAsBytesSync(storeBytes(id))
+          ..setLastModifiedSync(
+            sameTime ? time : time.add(Duration(seconds: id)),
+          );
+      }
+    }
+
+    // The ids in the cache, sorted.
+    List<int> cachedIDs() => [
+      for (var f in cacheFiles(tmpDir))
+        int.parse(f.uri.pathSegments.last.split('.').first),
+    ]..sort();
+
+    List<int> idsRange(int from, int to) => [
+      for (var id = from; id <= to; ++id) id,
+    ];
+
+    test('the purge: the oldest files removed, once', () async {
+      var gcs = FakeGCS('cov-purge-oldest');
+      fillCache(20);
+
+      var logs = _CacheLogs();
+      var provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 10,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      await logs.waitFor('Removed files');
+
+      // Down to 80% of the limit:
+      expect(cachedIDs(), equals(idsRange(13, 20)));
+      expect(logs.scans, equals(1));
+
+      // In the limit (9 files): the removed ones are not counted, no scan.
+      expect(await provider.storeRepo.store(Store('new', 1, id: 100)), 100);
+      await Future<void>.delayed(Duration(milliseconds: 200));
+      expect(logs.scans, equals(1));
+      expect(cachedIDs(), equals([...idsRange(13, 20), 100]));
+    });
+
+    test('the purge: by size, with files of the same time', () async {
+      var gcs = FakeGCS('cov-purge-size');
+      fillCache(9, sameTime: true);
+      var fileSize = storeBytes(1).length;
+
+      var logs = _CacheLogs();
+      var provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheLimit: fileSize * 5,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      await logs.waitFor('Removed files');
+
+      // Only the needed ones (80% of the limit), not all of that time:
+      expect(cachedIDs(), hasLength(4));
+    });
+
+    test('the purge: a select meanwhile finds all the objects', () async {
+      var gcs = FakeGCS('cov-purge-select');
+      fillBucket(gcs, 300);
+      fillCache(300);
+
+      var logs = _CacheLogs();
+      late _GCSProvider provider;
+      Future<Iterable<Store>>? select;
+
+      logs.onMessage = (message) {
+        if (message.contains('Removing')) {
+          select ??= Future.sync(() => provider.storeRepo.selectAll());
+        }
+      };
+
+      provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 100,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      await logs.waitFor('Removing');
+
+      // A file removed after the select listed it is read from the bucket:
+      expect((await select!).map((s) => s.id), equals(idsRange(1, 300)));
+    });
+
+    test("the purge doesn't use the queue of the cache reads", () async {
+      var gcs = FakeGCS('cov-purge-queue');
+      fillCache(20);
+
+      // The queue of the reads is full:
+      var blocked = List.generate(
+        FileLimited.global.getSemaphoreLimit(),
+        (_) => _BlockedFile(),
+      );
+      var blockedReads = [
+        for (var f in blocked) FileLimited.global.readAsBytes(f),
+      ];
+      addTearDown(() async {
+        for (var f in blocked) {
+          f.unblock();
+        }
+        await Future.wait(blockedReads);
+      });
+
+      var logs = _CacheLogs();
+      var provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 10,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      await logs.waitFor('Removed files');
+      expect(cachedIDs(), hasLength(8));
+    });
+
+    test('the limit check starts after the initialization', () async {
+      var gcs = FakeGCS('cov-check-initialize');
+      fillCache(20);
+
+      var logs = _CacheLogs();
+      List<String>? messagesWhilePopulating;
+
+      var provider = _SlowPopulateProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 10,
+        onPopulated: () => messagesWhilePopulating = logs.messages.toList(),
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      // The populate stored an object (with its cache write), with no check:
+      expect(gcs.objects.keys, contains('store/1000.json'));
+      expect(messagesWhilePopulating, isEmpty);
+
+      await logs.waitFor('Removed files');
+      expect(cachedIDs(), equals([...idsRange(14, 20), 1000]));
+    });
+
+    test('a cold select: limited downloads, and the cache limit', () async {
+      var gcs = FakeGCS('cov-cold-select');
+      fillBucket(gcs, 200);
+
+      var logs = _CacheLogs();
+      var provider = _GCSProvider(
+        gcs,
+        cacheDirectory: tmpDir,
+        cacheFilesLimit: 150,
+      );
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      var all = await provider.storeRepo.selectAll();
+      expect(all.map((s) => s.id), equals(idsRange(1, 200)));
+
+      expect(gcs.maxSimultaneousMediaReads, inInclusiveRange(2, 50));
+
+      // The reads' cache writes are over the limit (no store):
+      await logs.waitFor('Removed files');
+      for (var i = 0; i < 50 && cacheFiles(tmpDir).length > 150; ++i) {
+        await Future<void>.delayed(Duration(milliseconds: 20));
+      }
+      expect(cacheFiles(tmpDir).length, lessThanOrEqualTo(150));
+
+      // By IDs (cached or not), in order, without the not found:
+      var some = await provider.storeRepo.selectByIDs([180, 3, 999, 90]);
+      expect(some.map((s) => s?.id).nonNulls, equals([180, 3, 90]));
+    });
+
+    test('the cache cleaned externally, or not writable', () async {
+      var gcs = FakeGCS('cov-cache-cleaned');
+      fillBucket(gcs, 3);
+      fillCache(3);
+
+      var provider = _GCSProvider(gcs, cacheDirectory: tmpDir);
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      var storeRepo = provider.storeRepo;
+      var storeDir = Directory('${tmpDir.path}/store');
+
+      // Cleaned: read from the bucket, and cached again.
+      storeDir.deleteSync(recursive: true);
+      expect((await storeRepo.selectByID(1))!.name, equals('s1'));
+      expect(cachedIDs(), equals([1]));
+
+      // Not writable (the table's directory can't be created):
+      storeDir.deleteSync(recursive: true);
+      File(storeDir.path).writeAsStringSync('not a directory');
+
+      expect((await storeRepo.selectByID(2))!.name, equals('s2'));
+      expect(await storeRepo.store(Store('new', 4, id: 4)), equals(4));
+      expect((await storeRepo.selectByID(4))!.name, equals('new'));
+      expect((await storeRepo.deleteByID(4))!.name, equals('new'));
+      expect(gcs.objects.keys, isNot(contains('store/4.json')));
+    });
+
+    test('a failed cache write: the old value is not read', () async {
+      var gcs = FakeGCS('cov-cache-stale');
+      fillBucket(gcs, 1);
+      fillCache(1);
+
+      var provider = _GCSProvider(gcs, cacheDirectory: tmpDir);
+      await provider.ensureInitialized();
+      addTearDown(provider.close);
+
+      var storeRepo = provider.storeRepo;
+      expect((await storeRepo.selectByID(1))!.name, equals('s1'));
+
+      // Read-only: can't be rewritten, but can be deleted.
+      await Process.run('chmod', ['444', '${tmpDir.path}/store/1.json']);
+
+      expect(await storeRepo.store(Store('changed', 1, id: 1)), equals(1));
+      expect((await storeRepo.selectByID(1))!.name, equals('changed'));
+    }, testOn: '!windows');
   });
 
   group('DBObjectGCSAdapter.fromConfig', () {

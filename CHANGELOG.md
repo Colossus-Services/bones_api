@@ -1,3 +1,27 @@
+## 1.44.1
+
+A patch version: the check of the GCS cache's limits could crash or freeze a
+server with low memory at boot.
+
+- `DBObjectGCSAdapter`: the check of `cacheLimit`/`cacheFilesLimit`:
+  - Uses much less memory: the directory is scanned in small batches, keeping
+    only the totals by modification time (in seconds). Before, it handled all
+    the files at once: a large cache could exhaust the memory, even with
+    nothing to remove.
+  - Starts after the adapter's initialization, not in its constructor. The
+    auxiliary `Isolate`s don't start one at boot.
+  - Doesn't use the queue of the cache reads (`FileLimited.global`): they
+    waited for the whole purge.
+  - A file that can't be removed doesn't stop the check.
+  - After a purge, the next store doesn't scan the directory again.
+  - Also runs after reads that fill the cache over its limits (before, only
+    after stores).
+- `DBObjectGCSAdapter`: an object whose cache file was removed (by a purge or a
+  clean of the directory), or can't be read or written, is read from the
+  bucket. Before, the operation failed (e.g. with a `PathNotFoundException`).
+- `DBObjectGCSAdapter`: a select reads at most 50 objects at a time. Before, a
+  select of objects not in the cache started all the downloads at once.
+
 ## 1.44.0
 
 **Sensitive values kept out of URLs.** An `APIModuleProxy` client sent a call
